@@ -22,29 +22,53 @@ import type { ParsedReply } from "../core/types";
 export const DEFAULT_MODEL = "gemini-3.8-flash";
 
 /**
- * Models are retired without warning - a key issued today is refused for
- * `gemini-2.5-flash` with a 404 telling you to move on. When that happens the
- * next name here is tried once, and the one that answered is remembered for
- * the rest of the process, so a deprecation costs one extra call rather than
- * taking the AI out of service until someone redeploys.
+ * Two things go wrong with a free-tier key, and both are about the model
+ * rather than the request:
+ *
+ *  - models are retired without warning (a key issued today is refused for
+ *    `gemini-2.5-flash` with a 404 telling you to move on);
+ *  - the newest flash model is the one everybody is using, so it answers 503
+ *    "experiencing high demand" at busy times.
+ *
+ * Either way a different model usually works immediately, so the names below
+ * are tried in turn and whichever answers is remembered for the rest of the
+ * process. Without this, both failures quietly demote every reply to the
+ * keyword parser until somebody notices and redeploys.
  */
-const MODEL_FALLBACKS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"];
+const MODEL_FALLBACKS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+];
 
 let workingModel: string | null = null;
 
-/**
- * Generous, because the whole tick has 60 seconds and a slow answer is still
- * better than demoting the reply to the keyword parser.
- */
-const TIMEOUT_MS = 32_000;
+/** One attempt. Short, because there may be another model to try after it. */
+const ATTEMPT_TIMEOUT_MS = 14_000;
+/** All attempts together, well inside the tick's own 60 seconds. */
+const TOTAL_BUDGET_MS = 40_000;
 
-/** True when the failure is "that model does not exist for you". */
-function isModelUnavailable(message: string): boolean {
+/**
+ * True when the model itself is the problem - it does not exist for this key,
+ * or it is too busy right now. Both are worth trying another model for.
+ * A malformed answer or a bad request is not: another model would fail too.
+ */
+function isWorthAnotherModel(message: string): boolean {
   const lower = message.toLowerCase();
   return (
     lower.includes("no longer available") ||
     lower.includes("not found") ||
     lower.includes("is not supported") ||
+    lower.includes("high demand") ||
+    lower.includes("unavailable") ||
+    lower.includes("overloaded") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("rate limit") ||
+    lower.includes("quota") ||
+    lower.includes("did not answer within") ||
+    lower.includes('"code":503') ||
+    lower.includes('"code":429') ||
     (lower.includes("404") && lower.includes("model"))
   );
 }
@@ -184,17 +208,18 @@ export async function parseReply(
       .filter((line) => line !== null)
       .join("\n");
 
-    // Try the configured model first, then the known fallbacks, but only when
-    // the failure was specifically "this model is not available to you".
-    const configured = geminiModel();
-    const candidates = [
-      workingModel ?? configured,
-      ...MODEL_FALLBACKS.filter((m) => m !== (workingModel ?? configured)),
-    ];
+    // Try the model that worked last (or the configured one), then the rest,
+    // within one overall budget so a run of busy models cannot eat the tick.
+    const first = workingModel ?? geminiModel();
+    const candidates = [first, ...MODEL_FALLBACKS.filter((m) => m !== first)];
+    const deadline = Date.now() + TOTAL_BUDGET_MS;
 
     let lastError: Error | null = null;
 
     for (const model of candidates) {
+      const remaining = deadline - Date.now();
+      if (remaining < 2_000) break;
+
       try {
         const response = await withTimeout(
           client().models.generateContent({
@@ -212,7 +237,7 @@ export async function parseReply(
               thinkingConfig: { thinkingBudget: 0 },
             },
           }),
-          TIMEOUT_MS,
+          Math.min(ATTEMPT_TIMEOUT_MS, remaining),
         );
 
         const text = (response.text ?? "").trim();
@@ -224,9 +249,8 @@ export async function parseReply(
         return { parsed, parser: "gemini" };
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        // Anything other than a missing model (a rate limit, a timeout, a bad
-        // answer) means trying another model would not help.
-        if (!isModelUnavailable(lastError.message)) throw lastError;
+        // A malformed answer or a rejected request would fail on any model.
+        if (!isWorthAnotherModel(lastError.message)) throw lastError;
       }
     }
 
