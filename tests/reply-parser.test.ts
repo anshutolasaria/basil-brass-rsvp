@@ -122,6 +122,89 @@ describe("fallback parser: plus-ones", () => {
   });
 });
 
+describe("fallback parser: the labelled reply the one-tap buttons write", () => {
+  /**
+   * The HTML invitation's buttons open a reply with these lines already in
+   * it, which the guest edits in place. It is about to be the commonest shape
+   * of reply there is, and conversational patterns alone read
+   * "Bringing with me: 2 colleagues" as nobody.
+   */
+  const reply = (bringing: string, diet = "none") =>
+    [
+      "Yes, I'll be there.",
+      "",
+      `Bringing with me: ${bringing}`,
+      `Dietary requirements: ${diet}`,
+      "",
+      "(Change the two lines above if they are not right, then just send",
+      "this email.)",
+    ].join("\n");
+
+  it.each<[string, number]>([
+    ["no one", 0],
+    ["nobody", 0],
+    ["none", 0],
+    ["just me", 0],
+    ["-", 0],
+    ["0", 0],
+    ["my wife", 1],
+    ["my husband", 1],
+    ["1", 1],
+    ["2", 2],
+    ["3", 3],
+    ["two colleagues", 2],
+    ["2 colleagues", 2],
+    ["my wife and 2 kids", 3],
+    ["wife and daughter", 2],
+  ])("reads 'Bringing with me: %s' as %i extra", (value, expected) => {
+    expect(fallbackParse(reply(value)).plus_ones).toBe(expected);
+  });
+
+  it("never counts the guest themselves", () => {
+    // The field asks only about additional people, which is why the email no
+    // longer says "how many of you in total".
+    expect(fallbackParse(reply("no one")).plus_ones).toBe(0);
+    expect(fallbackParse(reply("my wife")).plus_ones).toBe(1);
+  });
+
+  it("spreads a dietary need across the party when the guest says so", () => {
+    const parsed = fallbackParse(reply("my wife", "both vegetarian"));
+    expect(parsed.plus_ones).toBe(1);
+    expect(parsed.dietary).toEqual([{ requirement: "Vegetarian", count: 2 }]);
+  });
+
+  it("uses an explicit number in the dietary field", () => {
+    const parsed = fallbackParse(reply("3 colleagues", "2 vegetarian"));
+    expect(parsed.plus_ones).toBe(3);
+    expect(parsed.dietary).toEqual([{ requirement: "Vegetarian", count: 2 }]);
+  });
+
+  it("never spreads further than the party is big", () => {
+    const parsed = fallbackParse(reply("no one", "4 vegetarian"));
+    expect(parsed.dietary).toEqual([{ requirement: "Vegetarian", count: 1 }]);
+  });
+
+  it("adds nothing for the untouched default", () => {
+    expect(fallbackParse(reply("no one", "none")).dietary).toEqual([]);
+  });
+
+  it("reads the decline and the maybe the other buttons write", () => {
+    expect(
+      fallbackParse("Sorry, I can't make it this time.").attendance,
+    ).toBe("no");
+    expect(
+      fallbackParse("I'm not sure yet - I'll confirm as soon as I can.").attendance,
+    ).toBe("unclear");
+  });
+
+  it("still reads an ordinary typed reply that uses no labels at all", () => {
+    const parsed = fallbackParse("Yes! Bringing my wife, we're both vegetarian");
+    expect(parsed.attendance).toBe("yes");
+    expect(parsed.plus_ones).toBe(1);
+    expect(parsed.dietary).toEqual([{ requirement: "Vegetarian", count: 2 }]);
+  });
+});
+
 describe("fallback parser: opt-outs", () => {
   it.each([
     "Please stop emailing me",

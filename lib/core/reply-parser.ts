@@ -158,6 +158,72 @@ export function extractPlusOnes(text: string): number {
   return 0;
 }
 
+/**
+ * Labelled lines, as produced by the one-tap buttons in the HTML invitation:
+ *
+ *   Bringing with me: my wife
+ *   Dietary requirements: both vegetarian
+ *
+ * A guest who taps a button gets these pre-written and edits them in place, so
+ * this is about to be the most common shape of reply there is. Prose handling
+ * alone reads "Bringing with me: 2 colleagues" as nobody, because none of the
+ * conversational patterns match a labelled field.
+ */
+const FIELD_PLUS_ONES =
+  /^[ \t>*-]*(?:bringing(?:\s+with\s+me)?|accompanying\s+me|coming\s+with\s+me|guests?|plus[\s-]?ones?|extra\s+guests?|additional\s+guests?)\s*[:=]\s*(.+)$/im;
+
+const FIELD_DIETARY =
+  /^[ \t>*-]*(?:dietary(?:\s+requirements?|\s+needs?|\s+restrictions?)?|diet|food(?:\s+requirements?)?|allergies)\s*[:=]\s*(.+)$/im;
+
+/** Values in a plus-ones field that mean nobody. */
+const NOBODY =
+  /^(no\s*one|no-one|noone|nobody|none|nil|na|n\/?a|just\s+me|only\s+me|myself|me|0|zero|-|–|x)$/i;
+
+/**
+ * How many extra heads a labelled value describes.
+ * "my wife" is 1, "2 colleagues" is 2, "wife and 2 kids" is 3, "3" is 3.
+ */
+export function countPeopleIn(value: string): number {
+  const v = value.trim().replace(/[.;]+$/, "");
+  if (v === "" || NOBODY.test(v)) return 0;
+
+  // A bare number in a labelled field is unambiguous, unlike in prose.
+  const bare = v.match(/^(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)$/i);
+  if (bare) return clampPlusOnes(numberFrom(bare[1]) ?? 0);
+
+  let total = 0;
+  for (const part of v.split(/\band\b|,|&|\+|\//i)) {
+    const piece = part.trim();
+    if (piece === "" || NOBODY.test(piece)) continue;
+
+    const counted = piece.match(
+      /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i,
+    );
+    if (counted) {
+      total += numberFrom(counted[1]) ?? 0;
+      continue;
+    }
+    // A named companion with no number is one person.
+    if (SINGLE_COMPANION.test(piece) || /^(my|our)\b/i.test(piece)) total += 1;
+    else if (/[a-z]/i.test(piece)) total += 1;
+  }
+
+  return clampPlusOnes(total);
+}
+
+/** Read the labelled fields, if the reply has any. */
+function labelledFields(text: string): {
+  plusOnes: number | null;
+  dietary: string | null;
+} {
+  const plus = text.match(FIELD_PLUS_ONES);
+  const diet = text.match(FIELD_DIETARY);
+  return {
+    plusOnes: plus ? countPeopleIn(plus[1]) : null,
+    dietary: diet ? diet[1].trim() : null,
+  };
+}
+
 function earliestIndex(re: RegExp, text: string): number {
   const m = text.match(re);
   return m && m.index !== undefined ? m.index : Number.MAX_SAFE_INTEGER;
@@ -197,17 +263,33 @@ export function fallbackParse(rawBody: string): ParsedReply {
 
   if (optOut && attendance === "unclear") attendance = "no";
 
-  const plusOnes = attendance === "yes" ? extractPlusOnes(body) : 0;
+  // A labelled field is an explicit answer and beats anything inferred from
+  // prose: the guest typed it into the line we gave them.
+  const fields = labelledFields(body);
 
-  // How many people a dietary note covers: a plural phrasing covers the whole
-  // party, otherwise just the guest.
+  const plusOnes =
+    attendance === "yes"
+      ? (fields.plusOnes ?? extractPlusOnes(body))
+      : 0;
+
+  // Which text describes the dietary needs, and how many people it covers.
+  const dietaryText = fields.dietary ?? body;
+  const explicitCount = fields.dietary
+    ? (numberFrom(fields.dietary.match(/\b(\d{1,2}|one|two|three|four|five)\b/i)?.[1]) ??
+      null)
+    : null;
+  const coversParty =
+    /\b(we|us|both|all of us|all|our|everyone|each|dono|hum)\b/i.test(dietaryText);
+
   const covers =
-    /\b(we|us|both|all of us|our|everyone|dono|hum)\b/i.test(body) && plusOnes > 0
-      ? 1 + plusOnes
-      : 1;
+    explicitCount !== null && explicitCount > 0
+      ? Math.min(explicitCount, 1 + plusOnes)
+      : coversParty && plusOnes > 0
+        ? 1 + plusOnes
+        : 1;
 
   const dietary = mergeDietary(
-    detectDietary(body).map((requirement) => ({ requirement, count: covers })),
+    detectDietary(dietaryText).map((requirement) => ({ requirement, count: covers })),
   );
 
   // Confidence: a clear word in a short message is a confident read; a long
