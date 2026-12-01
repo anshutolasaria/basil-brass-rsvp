@@ -1,14 +1,18 @@
 /**
- * Builds the demo roster used in the screen recording and the live test.
+ * Builds the sample rosters used in the screen recording.
  *
  *   npx tsx scripts/make-demo.ts host@example.com guest1@example.com guest2@example.com
  *
  * Any addresses given on the command line are used for the host and the first
- * guests, so the demo can be run against real inboxes. Everyone else gets an
+ * guests, so the demo can run against real inboxes. Everyone else gets an
  * example.com address, which is safe: nothing is delivered to it.
  *
- * The timers are deliberately short - a 4 minute reminder gap and a 12 minute
- * window - so the whole lifecycle fits inside a five minute recording.
+ * Two files come out of this:
+ *
+ *  - demo-roster.xlsx, a twelve-guest event sized so that the recording shows
+ *    a waitlist, an escalation and a dietary summary in one run;
+ *  - demo-waitlist.xlsx, a two-minute event in a room that holds one, for
+ *    showing the capacity rule on its own without waiting out a full window.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,7 +27,7 @@ const host = hostArg ?? "host@example.com";
 
 /** name, vip, and whether this guest should get one of the real addresses */
 const ROSTER: Array<[name: string, vip: boolean, real: boolean]> = [
-  ["Neha Joshi", true, true], //  the one who says "maybe", then yes with a plus-one
+  ["Neha Joshi", true, true], //  says "maybe", then yes with a plus-one
   ["Arjun Mehta", false, true], //  replies in Hinglish with two colleagues
   ["Priya Nair", true, false], //  the silent VIP - escalated
   ["Rohit Deshpande", false, false],
@@ -37,7 +41,40 @@ const ROSTER: Array<[name: string, vip: boolean, real: boolean]> = [
   ["Nikhil Chandra", false, false],
 ];
 
-async function main(): Promise<void> {
+interface EventSpec {
+  file: string;
+  eventId: string;
+  eventName: string;
+  capacity: number;
+  gap: number;
+  window: number;
+  guests: number;
+}
+
+const SPECS: EventSpec[] = [
+  {
+    file: "demo-roster.xlsx",
+    eventId: "EV-DEMO",
+    eventName: "Annual Client Dinner",
+    capacity: 8,
+    gap: 4,
+    window: 12,
+    guests: ROSTER.length,
+  },
+  {
+    // A room that holds one, so the second acceptance is waitlisted. Short
+    // enough to run inside a recording without a long silence.
+    file: "demo-waitlist.xlsx",
+    eventId: "EV-SMALL",
+    eventName: "Chef's Table",
+    capacity: 1,
+    gap: 1,
+    window: 2,
+    guests: 3,
+  },
+];
+
+async function build(spec: EventSpec): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Basil & Brass Events";
 
@@ -45,7 +82,7 @@ async function main(): Promise<void> {
   guests.addRow(["guest_id", "name", "email", "vip"]);
 
   let realIndex = 0;
-  ROSTER.forEach(([name, vip, real], i) => {
+  ROSTER.slice(0, spec.guests).forEach(([name, vip, real], i) => {
     const id = `G${String(i + 1).padStart(3, "0")}`;
     const fallback = `${name.toLowerCase().replace(/\s+/g, ".")}@example.com`;
     const email = real && guestArgs[realIndex] ? guestArgs[realIndex++] : fallback;
@@ -61,7 +98,14 @@ async function main(): Promise<void> {
     "reminder_gap_minutes",
     "rsvp_window_minutes",
   ]);
-  event.addRow(["EV-DEMO", "Annual Client Dinner", 8, host, 4, 12]);
+  event.addRow([
+    spec.eventId,
+    spec.eventName,
+    spec.capacity,
+    host,
+    spec.gap,
+    spec.window,
+  ]);
 
   for (const sheet of [guests, event]) {
     sheet.getRow(1).font = { bold: true };
@@ -71,15 +115,18 @@ async function main(): Promise<void> {
   }
 
   mkdirSync(samplesDir, { recursive: true });
-  const out = join(samplesDir, "demo-roster.xlsx");
+  const out = join(samplesDir, spec.file);
   writeFileSync(out, Buffer.from(await workbook.xlsx.writeBuffer()));
-  console.log(`Wrote ${out}`);
-  console.log(`  host: ${host}`);
-  console.log(`  12 guests, capacity 8, reminder gap 4 min, window 12 min`);
+  console.log(
+    `${spec.file.padEnd(22)} ${spec.guests} guests, capacity ${spec.capacity}, gap ${spec.gap} min, window ${spec.window} min`,
+  );
+}
+
+async function main(): Promise<void> {
+  for (const spec of SPECS) await build(spec);
+  console.log(`host: ${host}`);
   if (guestArgs.length === 0) {
-    console.log(
-      "  (no real guest addresses given, so every guest is @example.com)",
-    );
+    console.log("(no real guest addresses given, so every guest is @example.com)");
   }
 }
 

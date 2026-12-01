@@ -4,8 +4,11 @@ Files for the demo recording and for trying the app by hand.
 
 | File | What it is | What should happen |
 |---|---|---|
-| `demo-roster.xlsx` | 12 guests, a room for 8, 4-minute reminder gap, 12-minute RSVP window | Accepted. Invitations go out at once; the whole lifecycle fits in a short recording |
+| `graders-test-data.xlsx` | The supplied test file, untouched: 2 guests, a room for 40, 2-minute gap, 6-minute window | Accepted. The `event` sheet is lower case and one `vip` cell is blank; both are handled |
+| `demo-roster.xlsx` | 12 guests, a room for 8, 4-minute reminder gap, 12-minute RSVP window | Accepted. Sized so one run shows a waitlist, an escalation and a dietary summary |
+| `demo-waitlist.xlsx` | 3 guests, a room for 1, 1-minute gap, 2-minute window | Accepted. The second acceptance is waitlisted, without waiting out a long window |
 | `BasilBrass_Input_Template.xlsx` | The blank template, also downloadable from the home page | Accepted — 3 guests, a room for 60 |
+| `bad-email-typo.xlsx` | `abc@gmail.cm` and `priya@gmial.com` - well formed, still wrong | Rejected, with the correction suggested. No guest emailed |
 | `bad-missing-guest-fields.xlsx` | Three guest rows each missing a different required field | Rejected with three errors, each naming the sheet, row and guest ID. No guest emailed |
 | `bad-missing-guests-sheet.xlsx` | Only an `Event` sheet | Rejected: "The workbook has no sheet named 'Guests'" |
 | `bad-missing-email-column.xlsx` | The `Guests` sheet has no `email` column | Rejected: "The Guests sheet has no 'email' column" |

@@ -1,255 +1,298 @@
-# Demo script — Basil & Brass RSVP Agent
+# Demo video script
 
-A narration script for a 3–5 minute screen recording. Everything in quotes is
-what I say out loud; everything in **bold** is what I click.
+A narration script for the screen recording. Everything in **bold** is what you
+click. Everything in a quote block is what you say out loud.
 
-**Before I hit record**
-
-- Two browser windows side by side: the app on the left, Gmail on the right.
-- Gmail is open on the **host** inbox, with a second tab on a **guest** inbox.
-- My phone is next to me, signed in to the third guest address — I send one real
-  reply from it, live.
-- `samples/demo-roster.xlsx` and `samples/bad-missing-guest-fields.xlsx` are in
-  my Downloads folder, easy to find.
-- The demo roster uses a **4-minute reminder gap and a 12-minute RSVP window**,
-  so the whole lifecycle fits inside the recording.
-- A third tab is open on the GitHub repo, and a fourth on the Vercel project.
-
-> Timing note: start recording, do steps 1–6, and while the window is counting
-> down do steps 11 and 12 (the broken file, GitHub and Vercel). Come back for
-> the close. That way nothing is cut and nothing is waited on in silence.
+The event runs on its own clock, so this script is laid out against it. The
+headings are **time since you press Upload** — the app's timers, not the
+video's runtime.
 
 ---
 
-## 1. The problem (about 30 seconds)
+## Before you press record
 
-> "Basil & Brass is an events agency in Pune. They run about fifteen events a
-> month, forty to a hundred and twenty guests each.
->
-> Right now one person emails every guest, waits, chases whoever stays quiet, and
-> keeps a tally in a spreadsheet. The headcount comes out wrong roughly one event
-> in three — and a wrong headcount means either empty chairs they paid for, or
-> people arriving to no seat.
->
-> So I built the agent that does the chasing. The host uploads one file. That is
-> the entire job."
+Five tabs, left to right, so you never hunt for one:
 
-**Click** the app's home page so the upload screen is on screen.
+1. **The app** — https://basil-brass-rsvp-indol.vercel.app
+2. **Host inbox** — `anshutolasaria67@gmail.com`
+3. **Aastha's inbox** — `aasthapandey214@gmail.com`
+4. **Shakshi's inbox** — `agarwalshakshi06@gmail.com`
+5. **The repo** — https://github.com/anshutolasaria/basil-brass-rsvp
+
+And two files somewhere you can grab them fast:
+
+- `samples/graders-test-data.xlsx` — the supplied test file, untouched
+- `samples/bad-missing-guest-fields.xlsx` — a deliberately broken one
+
+**The clock.** The supplied file has a **2-minute reminder gap** and a
+**6-minute RSVP window**. From the moment you upload:
+
+| Time | What happens by itself |
+|---|---|
+| +0 | Both guests get an invitation |
+| +2 min | Reminder 1 to anyone who hasn't replied |
+| +4 min | Reminder 2 |
+| +6 min | Window closes. Escalation, then the final headcount, to the host |
+
+Six minutes of event is about right for the video. Don't rehearse with the
+same file inside those six minutes, or you'll have two runs going at once —
+which works, but it is confusing to narrate.
 
 ---
 
-## 2. Uploading a valid file (about 30 seconds)
+## 0:00 — The problem
 
-> "This is the input: one Excel file, two sheets. A Guests sheet — ID, name,
-> email, and whether they're a VIP. And an Event sheet — the event ID, the venue
-> capacity, the host's email, and two timers: how often to send a reminder, and
-> how long the RSVP window stays open."
+**Show** the app's home page.
 
-**Drag** `samples/demo-roster.xlsx` onto the upload card.
-
-> "Twelve guests, a room that holds eight. I've deliberately made it too small,
-> so you'll see the waitlist work.
+> "Basil & Brass is an events agency in Pune. Fifteen events a month, forty to
+> a hundred and twenty guests each.
 >
-> It validates the whole file first — and if anything at all is wrong, nothing is
-> sent to anybody. This one's clean, so the invitations go out now."
+> Right now one person emails the whole guest list, waits, chases whoever stays
+> quiet, and keeps a tally in a spreadsheet. The headcount is wrong about one
+> event in three — and every time it's wrong the caterer over-orders, which
+> costs them forty to sixty thousand rupees.
+>
+> So I built the agent that does the chasing. The host uploads one file. That's
+> the whole job."
+
+---
+
+## 0:30 — The file
+
+**Open** `graders-test-data.xlsx` briefly, or talk over the upload card.
+
+> "This is the test file I was given. Two sheets. A Guests sheet — ID, name,
+> email, and whether they're a VIP. And an Event sheet — the event ID, the
+> venue capacity, the host's email, and two timers: how long to wait before a
+> reminder, and how long the RSVP window stays open.
+>
+> Two guests. Aastha is marked VIP. Shakshi's VIP cell is blank, which means
+> not a VIP — the app reads blank as no rather than rejecting the row. And the
+> second sheet is called 'event' in lower case. Sheet names and column headings
+> are matched case-insensitively, so that's fine."
+
+---
+
+## 0:50 — Upload. This starts the clock.
+
+**Drag** `graders-test-data.xlsx` onto the upload card.
+
+> "It validates the whole file first. If anything at all is wrong, nothing goes
+> to anybody — I'll show you that at the end. This one's clean, so the
+> invitations go out now."
 
 The dashboard opens by itself.
 
-> "This is the event dashboard. Twelve guests, the room is empty, the window
-> closes in twelve minutes, and the countdown is live."
+> "This is the event dashboard. Two guests, a room that holds forty, and the
+> window closes in six minutes. That countdown is live, and the page updates
+> itself every few seconds — I won't be refreshing anything."
 
 ---
 
-## 3. The invitations arrive (about 20 seconds)
+## 1:10 — The invitations arrive
 
-**Switch** to the guest Gmail tab.
+**Switch** to Shakshi's inbox.
 
-> "And here's the invitation. Plain text, from Basil & Brass Events. The subject
-> starts with the event ID in square brackets — that's how replies get matched
-> back to the right event later.
+> "There's the invitation. It says the event is today, which matters — the
+> owner wants the headcount within two hours, so a reply tomorrow is worth
+> nothing.
+>
+> The subject starts with the event ID in square brackets. That's how a reply
+> gets matched back to the right event later.
 >
 > It asks two things beyond yes or no: is anyone coming with you, and any
-> dietary requirements. Note it never asks 'how many of you in total' - the
-> moment you ask someone to count themselves, half of them include themselves
-> and half don't, and your headcount is out by one per party."
+> dietary requirements. Notice it never asks 'how many of you in total' — ask
+> someone to count themselves and half of them will, half won't, and your
+> headcount is out by one per party.
+>
+> And two buttons: yes, and sorry I can't. There's deliberately no 'maybe'
+> button. The host needs a decision, and if you give people a maybe button you
+> get maybes."
 
 ---
 
-## 4. I reply "maybe" (about 20 seconds)
+## 1:40 — A reply that isn't an answer
 
-**In the guest inbox, click Reply** and type:
+**In Shakshi's inbox, hit Reply** and type:
 
 ```
-Not sure yet, I'll try to make it
+maybe, let me check and get back to you
 ```
 
 **Send.**
 
-> "That's the reply nobody wants. It isn't a yes and it isn't a no — and this is
-> exactly where a human tally goes wrong, because you either guess or you chase."
+> "That's the reply nobody wants. It isn't a yes and it isn't a no — and this
+> is exactly where a hand-kept tally goes wrong, because you either guess or
+> you chase."
 
 **Switch** to the dashboard and **click** "Check inbox now".
 
-> "The agent reads the mailbox, hands the text to Gemini, and gets back
-> structured data. It's marked this one 'unclear'."
+> "The agent reads the mailbox over IMAP, hands the text to Gemini, and gets
+> back structured data. It's marked this one unclear."
 
-**Click** that guest's row in the ledger to expand it.
+**Click** Shakshi's row in the guest ledger to expand it.
 
-> "And you can see exactly what came in and exactly how it was understood. The
-> raw reply, and the JSON the model returned. Nothing is hidden."
-
----
-
-## 5. The clarifying email (about 20 seconds)
-
-**Switch** to the guest inbox; the clarification has arrived.
-
-> "So it asked again. 'Quick check: are you joining us?' — one email, threaded
-> under the invitation. It gets sent exactly once. If the answer's still unclear,
-> or they never come back, they're counted as not attending and we stop emailing
-> them. We don't badger people."
+> "And you can see exactly what came in and exactly how it was understood —
+> the raw reply, and the JSON the model returned. Nothing is hidden."
 
 ---
 
-## 6. A plus-one and a dietary need (about 30 seconds)
+## 2:00 — The clarifying email, and a reminder
 
-**Reply** from that same guest:
+**Switch** to Shakshi's inbox. The clarification has arrived.
+
+> "So it asked again. 'Quick check: are you joining us?' One email, threaded
+> under the invitation. It's sent exactly once. If the answer's still unclear
+> after that, or they never come back, they're counted as not attending and we
+> stop emailing them. We don't badger people."
+
+**Switch** to Aastha's inbox.
+
+> "Meanwhile Aastha hasn't said anything, and two minutes have passed, so she's
+> had her first reminder. She'll get one more at four minutes, and then the
+> agent stops. There are never more than two."
+
+---
+
+## 2:30 — A plus-one and a dietary requirement
+
+**In Shakshi's inbox, reply to the clarification:**
 
 ```
-Yes! My wife is coming with me, we're both vegetarian
+Yes I'll be there, bringing my wife, we're both vegetarian
 ```
 
-**Send**, then **switch** to the dashboard and **click** "Check inbox now".
+**Send**, **switch** to the dashboard, **click** "Check inbox now".
 
-> "Now watch two things. The seat count went to two, not one — 'my wife is coming
-> with me' is one extra person, and the agent counts heads, not replies. And the
-> dietary need is vegetarian times *two*, because it applies to her as well."
+> "Now watch two things. The seat count goes to two, not one — 'bringing my
+> wife' is one extra person, and the agent counts heads, not replies. And the
+> dietary requirement is vegetarian times *two*, because it applies to her as
+> well."
 
 **Point at** the "For the kitchen" card.
 
-> "That's the kitchen summary, building up live."
-
-**This is also the moment to pick up my phone** and send a real reply from the
-third address:
-
-```
-haan aa raha hoon, bringing 2 colleagues
-```
-
-> "And that's a real reply from my phone, in Hinglish. 'Haan aa raha hoon' — yes,
-> I'm coming. Plus two colleagues. It handles that too."
+> "That's the kitchen summary, building up live. And the bar at the top now
+> shows two of forty seats taken."
 
 ---
 
-## 7. A reminder to a silent guest (about 20 seconds)
+## 3:00 — While the clock runs: what's underneath
 
-**Point at** a guest still showing "Awaiting".
+Use this stretch to talk, so there's no dead air.
 
-> "Meanwhile, these people haven't said anything. Four minutes after the
-> invitations went out, the agent sends reminder one. Four minutes after that,
-> reminder two. Then it stops — there are never more than two, and it never sends
-> one after the window has closed."
-
-**Switch** to a guest inbox showing a reminder.
-
-> "Here's one arriving. Threaded under the original invitation, same event tag.
-> And anyone who has already replied, declined, or asked to be left alone never
-> gets one of these at all."
-
----
-
-## 8. Over capacity — the waitlist (about 25 seconds)
-
-**Point at** the "The room" card.
-
-> "The room holds eight. More than eight seats have now been accepted, and you
-> can see it in the bar — brass is VIP seats, green is everyone else.
+> "While that window runs down, a word about what's actually happening.
 >
-> When the window closes, the agent seats people in order: VIPs first, then by
-> who replied first. A party is seated only if the whole party fits — nobody gets
-> split up. And if a big group doesn't fit, it keeps going down the list, because
-> a couple behind them might still fit in the seats that are left."
-
----
-
-## 9. A VIP who never replied (about 20 seconds)
-
-**Point at** the brass "Needs the host" box.
-
-> "This is the one thing the agent won't decide on its own. This guest is a VIP
-> and they've gone silent through both reminders.
+> Vercel functions are stateless — there's no process sitting there holding a
+> timer. So all the state lives in Postgres, and the work happens in ticks. A
+> tick looks at the clock and does only what's due: read new replies, send a
+> clarification, send a reminder, close the window. Calling it a hundred times
+> does exactly what calling it once does.
 >
-> The agent will not quietly drop a VIP from the headcount, and it won't quietly
-> add one either. When the window closes, the host gets a separate escalation
-> email for each silent VIP, before the headcount — saying who they are, how many
-> reminders they got, and that it's the host's call."
+> That's what makes it safe, and it's also why no email can go twice. Every
+> outbound email is a row in the database with a unique key, written *before*
+> it's sent. A crash between the two leaves an unsent row for the next tick to
+> pick up — never a second copy in somebody's inbox.
+>
+> And Gemini isn't load-bearing. If it's down, rate-limited, or returns
+> nonsense, a deterministic keyword parser takes over and the agent keeps
+> working. The dashboard tells you which one read each reply."
+
+**Point at** the "Needs the host" box, which should now be showing Aastha.
+
+> "This is the one thing the agent won't decide on its own. Aastha is a VIP and
+> she's gone quiet through both reminders. It will not silently drop a VIP from
+> the headcount, and it won't silently add one either. When the window closes
+> the host gets a separate escalation email, before the headcount."
 
 ---
 
-## 10. The final headcount (about 40 seconds)
+## 4:00 — Capacity, which this file doesn't exercise
 
-**Wait** for the countdown to reach zero (or **click** "Check inbox now").
+> "One rule you can't see on this file, because the room holds forty and only
+> two people were invited: capacity.
+>
+> Each party needs one seat plus however many they're bringing. VIPs are seated
+> first, then everyone else in the order they replied. A party is only seated
+> if the *whole* party fits — nobody gets split up — and if a big group doesn't
+> fit, the walk carries on, because a couple behind them might still fit in the
+> seats that are left. Anyone who doesn't fit is told plainly that they're on
+> the waitlist."
+
+*Optional 40-second insert, if you'd rather show it than describe it: open a
+second tab on the app and upload `samples/demo-waitlist.xlsx` — three guests, a
+room that holds one, a two-minute window. Accept from two of them and the
+second is waitlisted. Then come back to the main tab.*
+
+---
+
+## 5:00 — The window closes
+
+**Wait** for the countdown to reach zero, or **click** "Check inbox now".
 
 > "Window closed."
 
 **Switch** to the host inbox.
 
-> "And here's what lands in the host's inbox. First the escalation — subject
-> 'ESCALATION', with the guest ID in brackets. 'This VIP has not replied. They
-> are NOT counted in the headcount. This is your call.'
->
-> And then the headcount itself."
+> "Two emails, in this order. First the escalation — subject ESCALATION, with
+> the guest ID in brackets. 'This VIP has not replied. They are NOT counted in
+> the headcount. This is your call.'"
 
-**Open** the `[EV-DEMO] Final headcount` email.
+**Open** the `[EV-01] Final headcount` email.
 
-> "One line per guest, in the order they appeared in the spreadsheet. Attending,
-> declined, waitlisted, or no reply — and the number of seats each one takes.
+> "And then the headcount itself.
 >
-> The total is the number of actual people, guests plus their plus-ones. And
-> it's eight, not nine — it can't exceed the capacity, ever.
+> One line per guest, in the order they appeared in the spreadsheet. Aastha
+> never replied, so NO_REPLY, zero seats. Shakshi is attending, two seats.
 >
-> Then the dietary summary for the people who actually have a seat.
+> Total headcount two — that's actual people, guests plus plus-ones. Then the
+> dietary summary: vegetarian, two.
 >
-> One more thing worth saying: this goes to the host, and only to the host. The
-> caterer is never contacted by this system. There's no caterer field anywhere
-> in it."
+> And underneath, because a VIP is missing from that number, it says so again
+> in plain words. A VIP quietly absent from a headcount is exactly the thing
+> that becomes 'nobody told me' on the night.
+>
+> One more thing worth saying. This goes to the host, and only the host. The
+> brief said the owner wanted it sent straight to the caterer — but it also
+> said the system never contacts the caterer. So it doesn't. There is no
+> caterer field anywhere in this application."
 
 **Switch** to the dashboard, now showing the Final headcount card.
 
-> "Same text here, with a copy button, and it's also on the API as plain text."
+> "Same text here, with a copy button. And it's on the API as plain text, so a
+> script can fetch it."
 
 ---
 
-## 11. A broken file (about 30 seconds)
+## 5:45 — A broken file
 
-**Open** the home page in a new tab and **drag** `samples/bad-missing-guest-fields.xlsx`
-onto it.
+**Click** "New event", then **drag** `samples/bad-missing-guest-fields.xlsx`
+onto the upload card.
 
 > "Last thing — what happens when the file is wrong, because it will be.
 >
-> It doesn't crash and it doesn't stop at the first problem. It finds all of
+> It doesn't crash, and it doesn't stop at the first problem. It finds all of
 > them, and tells you the sheet, the row number and the guest ID for each one.
-> 'Guests sheet, row 4, G003: email is missing.'
 >
-> And critically: not one guest was emailed. The host gets one email saying the
-> list wasn't processed, and that's it. A broken upload can't half-send an event."
+> And critically: not one guest was emailed. The host gets a single email
+> saying the list wasn't processed and what to fix, and that's it. A broken
+> upload can't half-send an event."
 
 ---
 
-## 12. The repo and the deployment (about 25 seconds)
+## 6:10 — The repo and the deployment
 
 **Switch** to the GitHub tab.
 
 > "The code is public on GitHub. README with the architecture, the email rules,
 > the API, and a section listing every assumption I made where the brief left
-> room. Two hundred and fifty-eight tests, including one that runs a complete
+> room. Three hundred and forty-eight tests, including one that runs a complete
 > event on a fake clock in a few milliseconds."
 
-**Scroll** to the bottom of the app page and **point at** the footer.
+**Scroll** to the bottom of the app and **point at** the footer.
 
-> "And this is the build number in the footer."
+> "That's the build number in the footer."
 
-**Switch** to the Vercel tab, **point at** the latest deployment's commit.
+**Switch** to the Vercel tab and **point at** the latest deployment's commit.
 
 > "Same commit, deployed from that repository's main branch. What you've just
 > watched is the code that's in there."
@@ -258,9 +301,9 @@ onto it.
 
 ## Closing line
 
-> "One file in. Every guest emailed, every reply read, every quiet guest chased,
-> the room kept inside its capacity, and a headcount the host can actually book
-> against. No one chased anybody."
+> "One file in. Every guest emailed, every reply read in their own words, every
+> quiet guest chased, the room kept inside its capacity, and a headcount the
+> host can actually book against. Nobody chased anybody."
 
 ---
 
@@ -268,10 +311,14 @@ onto it.
 
 - **A reply hasn't appeared:** press "Check inbox now" once and wait a few
   seconds. Gmail's IMAP index can lag by a tick.
-- **An email hasn't arrived:** check the Activity card on the dashboard — it
-  lists every email actually sent, with IST timestamps.
-- **The window closed too early:** re-upload the roster; each upload is a fresh
-  run with its own timers, and the event ID can be reused.
-- **Gemini is rate-limited:** nothing breaks. The dashboard will say a reply was
-  read by "the keyword parser" instead. Say so out loud — it's a feature, not a
-  slip.
+- **An email hasn't arrived:** the Activity card lists every email actually
+  sent, with IST timestamps. Narrate from that instead.
+- **The window closed early:** you probably uploaded twice. Each upload is its
+  own run with its own clock — open the newest from the home page.
+- **Gemini is rate-limited:** nothing breaks. The dashboard will say a reply
+  was read by "the keyword parser". Say so out loud; it's a designed fallback,
+  not a slip.
+- **You run out of time mid-window:** the agent doesn't need you watching. Stop
+  recording, let it close, and record the host inbox afterwards.
+- **You want to run it again:** the closed event has a "Run this again" button,
+  which re-invites the same list without needing the file.
