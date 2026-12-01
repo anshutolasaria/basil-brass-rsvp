@@ -311,7 +311,7 @@ curl -s https://basil-brass-rsvp-indol.vercel.app/api/health
   "commit": "a1b2c3d…",
   "commit_sha": "a1b2c3d…",
   "time": "2026-12-01T09:14:22.104Z",
-  "config": { "database": true, "email": true, "inbox": true, "gemini": true, "gemini_model": "gemini-3.8-flash" }
+  "config": { "database": true, "email": true, "inbox": true, "gemini": true, "gemini_model": "gemini-3.5-flash-lite" }
 }
 ```
 
@@ -471,7 +471,7 @@ fresh App Password there.
 | Name | Required | What it is |
 |---|---|---|
 | `GEMINI_API_KEY` | for AI parsing | From https://aistudio.google.com/apikey. Without it the deterministic parser is used and the dashboard says so. |
-| `GEMINI_MODEL` | no | Defaults to `gemini-3.8-flash`. |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.5-flash-lite`. |
 | `GMAIL_USER` | yes | The mailbox invitations are sent from and replies are read in. |
 | `GMAIL_APP_PASSWORD` | yes | A 16-character Google App Password, never the account password. |
 | `DATABASE_URL` | yes | Neon Postgres. Injected by Vercel's Storage integration. |

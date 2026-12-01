@@ -19,7 +19,13 @@ import type { ParsedReply } from "../core/types";
  *     the agent keeps running when Gemini does not.
  */
 
-export const DEFAULT_MODEL = "gemini-3.8-flash";
+/**
+ * A "lite" model by default, chosen by probing the API rather than by
+ * reputation: on a free-tier key the headline flash models answer 503
+ * "experiencing high demand" most of the time, while the lite ones answer at
+ * once. Pulling five fields out of one sentence is exactly what they are for.
+ */
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Two things go wrong with a free-tier key, and both are about the model
@@ -36,10 +42,11 @@ export const DEFAULT_MODEL = "gemini-3.8-flash";
  * keyword parser until somebody notices and redeploys.
  */
 const MODEL_FALLBACKS = [
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-3.1-flash-lite",
+  "gemini-3-flash-preview",
   "gemini-3.8-flash",
-  "gemini-3.5-flash",
-  "gemini-flash-latest",
-  "gemini-2.5-flash-lite",
 ];
 
 let workingModel: string | null = null;
