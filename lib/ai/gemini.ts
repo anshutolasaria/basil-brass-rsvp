@@ -32,7 +32,11 @@ const MODEL_FALLBACKS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-l
 
 let workingModel: string | null = null;
 
-const TIMEOUT_MS = 20_000;
+/**
+ * Generous, because the whole tick has 60 seconds and a slow answer is still
+ * better than demoting the reply to the keyword parser.
+ */
+const TIMEOUT_MS = 32_000;
 
 /** True when the failure is "that model does not exist for you". */
 function isModelUnavailable(message: string): boolean {
@@ -202,6 +206,10 @@ export async function parseReply(
               responseSchema: RESPONSE_SCHEMA as never,
               temperature: 0,
               maxOutputTokens: 2048,
+              // Reading one short RSVP into five fields needs no deliberation,
+              // and the newer flash models otherwise spend their whole budget
+              // thinking and answer too late to be useful inside a tick.
+              thinkingConfig: { thinkingBudget: 0 },
             },
           }),
           TIMEOUT_MS,
