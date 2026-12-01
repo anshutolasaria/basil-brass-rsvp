@@ -13,7 +13,7 @@ when the RSVP window closes — emails the host a headcount and a dietary summar
 
 Nobody chases anyone.
 
-**Live:** https://basil-brass-rsvp.vercel.app
+**Live:** https://basil-brass-rsvp-indol.vercel.app
 **Repository:** https://github.com/anshutolasaria/basil-brass-rsvp
 
 > The final headcount goes to the host and only the host. There is no caterer
@@ -302,7 +302,7 @@ All routes run on the Node.js runtime and return JSON (the report route returns
 ### `GET /api/health`
 
 ```bash
-curl -s https://basil-brass-rsvp.vercel.app/api/health
+curl -s https://basil-brass-rsvp-indol.vercel.app/api/health
 ```
 
 ```json
@@ -324,7 +324,7 @@ a glance that the deployment is this repository.
 preferred. A raw body upload works too.
 
 ```bash
-curl -s -X POST https://basil-brass-rsvp.vercel.app/api/events \
+curl -s -X POST https://basil-brass-rsvp-indol.vercel.app/api/events \
   -F "file=@samples/BasilBrass_Input_Template.xlsx"
 ```
 
@@ -339,7 +339,7 @@ curl -s -X POST https://basil-brass-rsvp.vercel.app/api/events \
   "invites_sent": 3,
   "invites_pending": 0,
   "window_closes_at": "2026-12-01T10:00:00.000Z",
-  "dashboard_url": "https://basil-brass-rsvp.vercel.app/events/4f2c…",
+  "dashboard_url": "https://basil-brass-rsvp-indol.vercel.app/events/4f2c…",
   "warnings": []
 }
 ```
@@ -360,7 +360,7 @@ curl -s -X POST https://basil-brass-rsvp.vercel.app/api/events \
 ### `GET /api/events/{run_id}`
 
 ```bash
-curl -s https://basil-brass-rsvp.vercel.app/api/events/4f2c… | jq '.counts, .room'
+curl -s https://basil-brass-rsvp-indol.vercel.app/api/events/4f2c… | jq '.counts, .room'
 ```
 
 Returns the event, every guest with their status, seats, emails sent and replies
@@ -370,7 +370,7 @@ full activity timeline, and the timers.
 ### `GET /api/events/{run_id}/report`
 
 ```bash
-curl -s https://basil-brass-rsvp.vercel.app/api/events/4f2c…/report
+curl -s https://basil-brass-rsvp-indol.vercel.app/api/events/4f2c…/report
 ```
 
 The exact body of the email the host received. `409` with JSON while the window
@@ -379,8 +379,8 @@ is still open.
 ### `GET` or `POST /api/cron/tick`
 
 ```bash
-curl -s -X POST https://basil-brass-rsvp.vercel.app/api/cron/tick
-curl -s "https://basil-brass-rsvp.vercel.app/api/cron/tick?run_id=4f2c…"
+curl -s -X POST https://basil-brass-rsvp-indol.vercel.app/api/cron/tick
+curl -s "https://basil-brass-rsvp-indol.vercel.app/api/cron/tick?run_id=4f2c…"
 ```
 
 ```json
@@ -400,7 +400,7 @@ exercised without a human typing. Returns `404` unless `ADMIN_SECRET` is set and
 the request carries it.
 
 ```bash
-curl -s -X POST https://basil-brass-rsvp.vercel.app/api/test/inbound \
+curl -s -X POST https://basil-brass-rsvp-indol.vercel.app/api/test/inbound \
   -H "x-admin-secret: $ADMIN_SECRET" \
   -H "content-type: application/json" \
   -d '{"run_id":"4f2c…","guest_email":"neha.joshi@example.com","body":"Yes, bringing my wife, we are both vegetarian","tick":true}'

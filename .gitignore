@@ -40,5 +40,14 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# ...but the documented, value-free example must be committed.
+# The Vercel CLI appends these when it links a project; they are already
+# covered above, and must stay above the negation below or they re-ignore it.
+
+# ...but the documented, value-free example must be committed. This has to be
+# the last word on .env*, so keep it at the bottom of the file.
+
+.env*
+
+# Keep this LAST: it is the final word on .env*, and the Vercel CLI appends
+# its own .env* line whenever it links or pulls.
 !.env.example
