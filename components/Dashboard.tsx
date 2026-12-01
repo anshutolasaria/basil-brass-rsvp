@@ -288,7 +288,8 @@ export default function Dashboard({ runId }: { runId: string }) {
         <p className="room__note">
           {room.free} free &middot; {data.counts.attending} attending &middot;{" "}
           {data.counts.waitlisted} waitlisted &middot; {data.counts.awaiting}{" "}
-          awaiting a reply
+          {/* Once the window has shut, nobody is awaiting anything. */}
+          {data.closed ? "with no reply" : "awaiting a reply"}
         </p>
         <div
           className="bar"
