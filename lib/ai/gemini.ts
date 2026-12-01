@@ -56,6 +56,17 @@ const ATTEMPT_TIMEOUT_MS = 14_000;
 /** All attempts together, well inside the tick's own 60 seconds. */
 const TOTAL_BUDGET_MS = 40_000;
 
+/** True when the model refused the request shape rather than the request. */
+function isConfigRejected(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("invalid_argument") ||
+    lower.includes("invalid argument") ||
+    lower.includes("thinking") ||
+    lower.includes('"code":400')
+  );
+}
+
 /**
  * True when the model itself is the problem - it does not exist for this key,
  * or it is too busy right now. Both are worth trying another model for.
@@ -224,40 +235,44 @@ export async function parseReply(
     let lastError: Error | null = null;
 
     for (const model of candidates) {
-      const remaining = deadline - Date.now();
-      if (remaining < 2_000) break;
+      // Thinking off keeps the big flash models inside the deadline, but the
+      // lite ones reject the option outright with a 400, so a rejection is
+      // retried once without it rather than being treated as a dead model.
+      for (const noThinking of [true, false]) {
+        const remaining = deadline - Date.now();
+        if (remaining < 2_000) break;
 
-      try {
-        const response = await withTimeout(
-          client().models.generateContent({
-            model,
-            contents: prompt,
-            config: {
-              systemInstruction: SYSTEM_INSTRUCTION,
-              responseMimeType: "application/json",
-              responseSchema: RESPONSE_SCHEMA as never,
-              temperature: 0,
-              maxOutputTokens: 2048,
-              // Reading one short RSVP into five fields needs no deliberation,
-              // and the newer flash models otherwise spend their whole budget
-              // thinking and answer too late to be useful inside a tick.
-              thinkingConfig: { thinkingBudget: 0 },
-            },
-          }),
-          Math.min(ATTEMPT_TIMEOUT_MS, remaining),
-        );
+        try {
+          const response = await withTimeout(
+            client().models.generateContent({
+              model,
+              contents: prompt,
+              config: {
+                systemInstruction: SYSTEM_INSTRUCTION,
+                responseMimeType: "application/json",
+                responseSchema: RESPONSE_SCHEMA as never,
+                temperature: 0,
+                maxOutputTokens: 2048,
+                ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+              },
+            }),
+            Math.min(ATTEMPT_TIMEOUT_MS, remaining),
+          );
 
-        const text = (response.text ?? "").trim();
-        if (!text) throw new Error("Gemini returned an empty response");
+          const text = (response.text ?? "").trim();
+          if (!text) throw new Error("Gemini returned an empty response");
 
-        const json = JSON.parse(extractJson(text)) as unknown;
-        const parsed = coerceParsedReply(json);
-        workingModel = model;
-        return { parsed, parser: "gemini" };
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-        // A malformed answer or a rejected request would fail on any model.
-        if (!isWorthAnotherModel(lastError.message)) throw lastError;
+          const json = JSON.parse(extractJson(text)) as unknown;
+          const parsed = coerceParsedReply(json);
+          workingModel = model;
+          return { parsed, parser: "gemini" };
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          if (noThinking && isConfigRejected(lastError.message)) continue;
+          // A malformed answer or a rejected request would fail on any model.
+          if (!isWorthAnotherModel(lastError.message)) throw lastError;
+          break;
+        }
       }
     }
 
