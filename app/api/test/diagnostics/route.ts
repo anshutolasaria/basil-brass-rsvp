@@ -1,0 +1,94 @@
+import { NextResponse } from "next/server";
+import { adminAuthorised, safeRoute } from "@/lib/api";
+import { geminiModel, isGeminiConfigured, parseReply } from "@/lib/ai/gemini";
+import { describeInboxError, gmailInbox, isInboxConfigured } from "@/lib/mail/inbox";
+import { isMailConfigured, verifyMailer } from "@/lib/mail/sender";
+import { databaseUrl } from "@/lib/db/sql";
+import { listRuns } from "@/lib/db/repo";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/**
+ * GET /api/test/diagnostics - does each outside service actually answer?
+ *
+ * `/api/health` only reports whether the variables are *set*. This proves the
+ * credentials work: it signs in to SMTP without sending anything, opens IMAP
+ * read-only and counts recent messages without reading them, asks Gemini to
+ * parse one fixed sentence, and touches the database.
+ *
+ * Guarded by ADMIN_SECRET, and it returns no credential or message content -
+ * only whether each one worked and, when it did not, the error a person needs
+ * in order to fix it.
+ */
+export async function GET(request: Request) {
+  return safeRoute(async () => {
+    if (!adminAuthorised(request)) {
+      return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
+    }
+
+    const checks: Record<string, unknown> = {};
+
+    // --- database ---
+    try {
+      const runs = await listRuns(1);
+      checks.database = {
+        ok: true,
+        configured: databaseUrl() !== null,
+        runs_visible: runs.length,
+      };
+    } catch (error) {
+      checks.database = {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+
+    // --- SMTP: sign in, send nothing ---
+    if (!isMailConfigured()) {
+      checks.smtp = { ok: false, error: "GMAIL_USER / GMAIL_APP_PASSWORD are not set." };
+    } else {
+      const result = await verifyMailer();
+      checks.smtp = result.ok ? { ok: true } : { ok: false, error: result.error };
+    }
+
+    // --- IMAP: connect read-only, count only ---
+    if (!isInboxConfigured()) {
+      checks.imap = { ok: false, error: "GMAIL_USER / GMAIL_APP_PASSWORD are not set." };
+    } else {
+      try {
+        const since = new Date(Date.now() - 60 * 60_000);
+        const messages = await gmailInbox.fetchSince(since, 5);
+        checks.imap = { ok: true, messages_in_last_hour: messages.length };
+      } catch (error) {
+        checks.imap = { ok: false, error: describeInboxError(error) };
+      }
+    }
+
+    // --- Gemini: parse one fixed sentence ---
+    if (!isGeminiConfigured()) {
+      checks.gemini = { ok: false, error: "GEMINI_API_KEY is not set." };
+    } else {
+      const outcome = await parseReply(
+        "Yes, I'll be there with my wife. We are both vegetarian.",
+      );
+      checks.gemini = {
+        ok: outcome.parser === "gemini",
+        model: geminiModel(),
+        parser_used: outcome.parser,
+        parsed: outcome.parsed,
+        error: outcome.error ?? null,
+      };
+    }
+
+    const allOk = Object.values(checks).every(
+      (c) => (c as { ok?: boolean }).ok === true,
+    );
+
+    return NextResponse.json(
+      { ok: allOk, checks, time: new Date().toISOString() },
+      { status: allOk ? 200 : 503 },
+    );
+  });
+}
