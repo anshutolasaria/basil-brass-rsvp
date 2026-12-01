@@ -4,6 +4,7 @@ Files for the demo recording and for trying the app by hand.
 
 | File | What it is | What should happen |
 |---|---|---|
+| `recording-roster.xlsx` | **The file for the demo video.** The supplied test file plus a third guest, in a room that holds 2, with a 1-minute gap and a 3-minute window | Accepted with a warning. One run shows a clarification, two reminders, a plus-one, a dietary count, a waitlist and a VIP escalation |
 | `graders-test-data.xlsx` | The supplied test file, untouched: 2 guests, a room for 40, 2-minute gap, 6-minute window | Accepted. The `event` sheet is lower case and one `vip` cell is blank; both are handled |
 | `demo-roster.xlsx` | 12 guests, a room for 8, 4-minute reminder gap, 12-minute RSVP window | Accepted. Sized so one run shows a waitlist, an escalation and a dietary summary |
 | `demo-waitlist.xlsx` | 3 guests, a room for 1, 1-minute gap, 2-minute window | Accepted. The second acceptance is waitlisted, without waiting out a long window |
