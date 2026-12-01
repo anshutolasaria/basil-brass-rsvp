@@ -101,6 +101,20 @@ it safe to expose without a secret, safe for the external scheduler to call ever
 minute, safe for an open dashboard to nudge, and safe for a person to press a
 button on.
 
+An open dashboard polls every five seconds and asks for a tick whenever the
+last one is more than eight seconds stale, which is what makes a reply appear
+on the page by itself.
+**Second backup - the tick books its own successor.** The agent is clock-driven
+and the platform has no clock, so both of the drivers above can be absent
+exactly when it matters: a script uploads a roster, closes the tab, and comes
+back later for the headcount. So a tick that leaves work behind holds its
+invocation open for forty seconds after replying and then calls the tick
+endpoint again. The chain starts on upload and stops by itself once every run
+has closed. A lease keeps it to one chain at a time, a six-hour horizon stops a
+stuck run spinning forever, and because the tick is idempotent a hop that races
+the external scheduler finds nothing due and sends nothing. Set
+`DISABLE_TICK_CHAIN=1` to turn it off.
+
 **Duplicate emails are made structurally impossible.** Every outbound email is a
 row in `emails` with a unique key on `(run_id, guest_id, kind, seq)`. The row is
 written *before* anything is sent. A crash between the two leaves an unsent row
@@ -189,8 +203,14 @@ the guest count.
 
 ## The email lifecycle
 
-Every subject begins with the event ID in square brackets. All mail is plain
-text, from the display name **Basil & Brass Events**. Timers count from
+Every subject begins with the event ID in square brackets, and every message
+comes from the display name **Basil & Brass Events**.
+
+Each email is sent as both a designed HTML version and a plain-text one. The
+plain text is not a courtesy nobody reads: clients that refuse HTML show it,
+and the tests assert against it. The one exception is the final headcount,
+which is plain text only - its format is specified character for character,
+and a second body in HTML would be a second thing for a reader to quote. Timers count from
 `invites_started_at` — the moment the first invitation went out.
 
 | # | Email | Subject | When |
@@ -205,6 +225,34 @@ text, from the display name **Basil & Brass Events**. Timers count from
 
 Reminders and clarifications set `In-Reply-To` and `References` to the
 invitation's `Message-ID`, so they thread under it in the guest's client.
+
+**One-tap answers.** Every guest email carries two buttons: *Yes, I'll be
+there* and *Sorry, I can't make it*. An email cannot post a form anywhere, so
+each is a `mailto:` link that opens the guest's own mail client with the reply
+already written:
+
+```
+Yes, I'll be there.
+
+Bringing with me: no one
+Dietary requirements: none
+```
+
+They change those two lines if they need to and send. It arrives as an
+ordinary reply and is parsed exactly like a typed one - a guest who ignores
+the buttons and writes "haan aa raha hoon, bringing 2 colleagues" works the
+same way. Nothing is submitted anywhere and no tracking pixel, remote image or
+stylesheet is loaded, so a client that blocks remote content still shows the
+whole message.
+
+There is deliberately **no "not sure" button**. The host needs a decision, and
+offering indecision as a first-class choice invites it. A guest who genuinely
+is unsure can still say so in their own words, and the clarifying email still
+follows.
+
+The question is always *"is anyone coming with you?"*, never *"how many of you
+in total?"* - asking a guest to count themselves is how a headcount ends up
+one out per party, and the agent stores additional heads, not party size.
 
 **Who stops being emailed, and when**
 
@@ -328,8 +376,10 @@ silently absent from it is exactly the omission that becomes "nobody told me"
 on the night. When every VIP has answered, the body is the specified report and
 nothing else.
 
-The same text is shown on the dashboard with a Copy button, and served verbatim
-from `GET /api/events/{run_id}/report`.
+`GET /api/events/{run_id}/report` serves **the specified report and nothing
+else**, which is what anything comparing it byte for byte should see. The VIP
+section above appears in the host's email, and is available separately as
+`report_email` on the status endpoint. The dashboard shows both.
 
 ---
 
@@ -526,6 +576,7 @@ fresh App Password there.
 | `DATABASE_URL` | yes | Neon Postgres. Injected by Vercel's Storage integration. |
 | `ADMIN_SECRET` | for testing | Guards `POST /api/test/inbound`. Unset, that route is a 404. |
 | `APP_BASE_URL` | no | Overrides the base URL used in dashboard links. Derived from the request otherwise. |
+| `DISABLE_TICK_CHAIN` | no | Set to `1` to stop a tick booking its own successor. |
 
 `.env*` is gitignored; only the value-free `.env.example` is committed.
 

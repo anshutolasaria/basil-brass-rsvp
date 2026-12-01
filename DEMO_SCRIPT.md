@@ -68,10 +68,10 @@ The dashboard opens by itself.
 > starts with the event ID in square brackets — that's how replies get matched
 > back to the right event later.
 >
-> It asks three things: are you coming, are you bringing anyone, and do you have
-> any dietary requirements. And it asks them to reply in their own words. There's
-> no form, no link, no portal. People just hit reply, which is the only thing
-> you can rely on them doing."
+> It asks two things beyond yes or no: is anyone coming with you, and any
+> dietary requirements. Note it never asks 'how many of you in total' - the
+> moment you ask someone to count themselves, half of them include themselves
+> and half don't, and your headcount is out by one per party."
 
 ---
 
