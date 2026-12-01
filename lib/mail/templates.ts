@@ -100,9 +100,36 @@ function eventLine(event: EventContext): string[] {
  * them, and `tests/text.test.ts` holds it to that.
  */
 function deadlinePhrase(event: EventContext): string {
-  return sameIstDay(event.invites_started_at, event.window_closes_at)
+  return isSameDayEvent(event)
     ? `today at ${istTime(event.window_closes_at)} (IST)`
     : `${istFull(event.window_closes_at)} (IST)`;
+}
+
+/**
+ * Is this an event the guest has to decide about today?
+ *
+ * The agency's events run on the day the invitations go out - the host wants
+ * the headcount within a couple of hours - so the RSVP window closing on the
+ * same day means the event is today too. A guest who does not realise that
+ * reads the invitation as something to come back to, and a reply tomorrow is
+ * worth nothing.
+ *
+ * It is still inferred from the two timestamps rather than assumed, so a
+ * window deliberately set to run overnight says nothing about the day.
+ */
+function isSameDayEvent(event: EventContext): boolean {
+  return sameIstDay(event.invites_started_at, event.window_closes_at);
+}
+
+/** "today" when we can prove it, and nothing at all when we cannot. */
+function todayWord(event: EventContext, withSpace: "before" | "after"): string {
+  if (!isSameDayEvent(event)) return "";
+  return withSpace === "before" ? " today" : "today ";
+}
+
+/** The "When" row, which only appears when the day is known. */
+function whenRows(event: EventContext): Array<{ label: string; value: string }> {
+  return isSameDayEvent(event) ? [{ label: "When", value: "Today" }] : [];
 }
 
 /** The dietary prompts, as chips in the HTML version. */
@@ -190,10 +217,20 @@ export function inviteEmail(
     body: [
       `Dear ${firstName(guest.name)},`,
       "",
-      "It would be our pleasure to welcome you to:",
+      `It would be our pleasure to welcome you${todayWord(event, "before")} to:`,
       ...eventLine(event),
-      "So that we can confirm the numbers and look after everyone properly,",
-      "may we ask three things:",
+      ...(isSameDayEvent(event)
+        ? [
+            "Because it is today, we have to confirm the final numbers by",
+            `${istTime(event.window_closes_at)} (IST). Even a one-line reply in the next little`,
+            "while would help us enormously.",
+          ]
+        : [
+            `We are confirming the final numbers ${deadlinePhrase(event)}, so we`,
+            "would be grateful to hear from you before then. Even one line helps.",
+          ]),
+      "",
+      "So that we can look after everyone properly, may we ask three things:",
       "",
       "  1. Will you be joining us?",
       "  2. Will anyone be accompanying you, and if so how many?",
@@ -206,24 +243,31 @@ export function inviteEmail(
       "fill in and no link to follow: simply reply to this email, and we",
       "will read what you have written.",
       "",
-      `We are confirming the final numbers ${deadlinePhrase(event)}, so we`,
-      "would be grateful to hear from you before then. Even one line helps.",
-      "",
       signature(),
     ].join("\n"),
     html: shell({
       eyebrow: "Basil & Brass Events \u00b7 RSVP",
       title: event.event_name,
-      preheader: `Please let us know if you can join us - we confirm numbers ${deadlinePhrase(event)}.`,
+      preheader: isSameDayEvent(event)
+        ? `This is today - we confirm numbers at ${istTime(event.window_closes_at)} (IST).`
+        : `Please let us know if you can join us - we confirm numbers ${deadlinePhrase(event)}.`,
       rows: [
+        ...whenRows(event),
         { label: "Replies close", value: deadlinePhrase(event) },
         { label: "Room holds", value: `${event.venue_capacity} guests` },
         { label: "Reference", value: event.event_id },
       ],
       paragraphs: [
         para(
-          `Dear ${esc(firstName(guest.name))}, it would be our pleasure to welcome you.`,
+          `Dear ${esc(firstName(guest.name))}, it would be our pleasure to welcome you${todayWord(event, "before")}.`,
         ),
+        ...(isSameDayEvent(event)
+          ? [
+              para(
+                `<strong>The event is today.</strong> We have to confirm the final numbers by ${istTime(event.window_closes_at)} (IST), so even a one-line reply in the next little while would help us enormously.`,
+              ),
+            ]
+          : []),
       ],
       actionsIntro:
         "Tap one and it opens an ordinary email reply, already written. Send it as it is, or edit it first - your answer comes back to us as an email, and nothing is submitted anywhere.",
@@ -259,7 +303,7 @@ export function reminderEmail(
       "",
       ...opening,
       "",
-      "Will you be joining us?",
+      `Will you be joining us${todayWord(event, "before")}?`,
       ...eventLine(event),
       "  1. Are you able to come?",
       "  2. Is anyone accompanying you, and how many?",
@@ -276,15 +320,20 @@ export function reminderEmail(
     html: shell({
       eyebrow: `Basil & Brass Events \u00b7 Reminder ${seq} of 2`,
       title: event.event_name,
-      preheader: `We close the list ${deadlinePhrase(event)}.`,
+      preheader: isSameDayEvent(event)
+        ? `This is today - we close the list at ${istTime(event.window_closes_at)} (IST).`
+        : `We close the list ${deadlinePhrase(event)}.`,
       rows: [
+        ...whenRows(event),
         { label: "Replies close", value: deadlinePhrase(event) },
         { label: "Reference", value: event.event_id },
       ],
       paragraphs: [
         para(`Dear ${esc(firstName(guest.name))},`),
         para(opening.join(" ")),
-        para("<strong>Will you be joining us?</strong>"),
+        para(
+          `<strong>Will you be joining us${todayWord(event, "before")}?</strong>`,
+        ),
       ],
       actions: guestActions(event),
       blocks: [tellUsPanel()],
@@ -307,7 +356,7 @@ export function clarifyEmail(
       "and we weren't quite certain from your note whether that was a yes",
       "or a no.",
       "",
-      "Could you confirm, in a line, whether you will be joining us?",
+      `Could you confirm, in a line, whether you will be joining us${todayWord(event, "before")}?`,
       ...eventLine(event),
       "  - If you are coming: how many of you will there be in total, and",
       "    does anyone have a dietary requirement? Vegetarian, vegan, Jain,",
@@ -331,8 +380,11 @@ export function clarifyEmail(
         para(
           "Thank you for coming back to us. We would rather ask than assume, and we weren't quite certain from your note whether that was a yes or a no.",
         ),
-        para("<strong>Could you confirm, in a line?</strong>"),
+        para(
+          `<strong>Could you confirm, in a line, whether you will be joining us${todayWord(event, "before")}?</strong>`,
+        ),
       ],
+      rows: whenRows(event),
       actions: guestActions(event),
       blocks: [tellUsPanel()],
       footnote: `We confirm the numbers ${deadlinePhrase(event)}. If we haven't heard from you by then, we will assume with regret that you are unable to join us.`,

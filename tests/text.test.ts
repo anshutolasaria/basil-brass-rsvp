@@ -176,16 +176,54 @@ describe("email templates", () => {
     expect(body).toMatch(/reply to this email/);
   });
 
+  it("tells the guest the event is today", () => {
+    // The agency'"'"'s events run on the day the invitations go out, and a guest
+    // who does not realise that reads the invitation as something to come
+    // back to. A reply tomorrow is worth nothing.
+    const invite = inviteEmail(EVENT, GUEST);
+    expect(invite.body).toContain("welcome you today");
+    expect(invite.body).toMatch(/because it is today/i);
+    expect(invite.html).toContain("The event is today");
+    expect(invite.html).toContain("Today");
+
+    expect(reminderEmail(EVENT, GUEST, 1).body).toContain("joining us today");
+    expect(reminderEmail(EVENT, GUEST, 2).body).toContain("joining us today");
+    expect(clarifyEmail(EVENT, GUEST).body).toContain("joining us today");
+  });
+
+  it("claims nothing about the day when the window runs overnight", () => {
+    // Inferred from the timestamps, never assumed: a window deliberately set
+    // to cross midnight must not say the event is today.
+    const overnight = {
+      ...EVENT,
+      invites_started_at: new Date("2026-12-01T17:00:00Z"), // 22:30 IST
+      window_closes_at: new Date("2026-12-01T20:00:00Z"), // 01:30 IST next day
+    };
+    for (const content of [
+      inviteEmail(overnight, GUEST),
+      reminderEmail(overnight, GUEST, 1),
+      clarifyEmail(overnight, GUEST),
+    ]) {
+      expect(content.body.toLowerCase()).not.toContain("today");
+      expect((content.html ?? "").toLowerCase()).not.toContain(">today<");
+      expect((content.html ?? "").toLowerCase()).not.toContain("is today");
+    }
+  });
+
   it("says the deadline is today when the window closes the same day", () => {
     // The event is on the day the invitations go out and the host wants the
     // headcount within two hours, so "today at 11:00" is the honest phrasing.
     for (const content of [
-      inviteEmail(EVENT, GUEST),
       reminderEmail(EVENT, GUEST, 1),
       clarifyEmail(EVENT, GUEST),
     ]) {
       expect(content.body).toContain("today at 11:00 (IST)");
     }
+    // The invitation puts the same fact in a sentence rather than a phrase,
+    // so that "today" lands before the reader reaches the deadline.
+    const invite = inviteEmail(EVENT, GUEST).body;
+    expect(invite).toContain("Because it is today");
+    expect(invite).toContain("11:00 (IST)");
   });
 
   it("falls back to a full date when the window crosses midnight", () => {
