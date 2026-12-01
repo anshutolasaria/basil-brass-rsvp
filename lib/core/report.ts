@@ -72,13 +72,60 @@ export function reportSubject(eventId: string): string {
  */
 export function renderReportEmailBody(tally: FinalTally): string {
   const report = renderReport(tally);
-  if (tally.silentVips.length === 0) return report;
+  const sections = [waitlistSection(tally), silentVipSection(tally)].filter(
+    (s): s is string => s !== null,
+  );
+  if (sections.length === 0) return report;
+  return [report, ...sections].join("\n");
+}
 
-  const rule = "-".repeat(58);
+const RULE = "-".repeat(58);
+
+/**
+ * The waitlist, spelled out.
+ *
+ * In the report above, a waitlisted guest reads `WAITLISTED | 0` - because
+ * that column is seats *allocated*, and they were allocated none. Which means
+ * the one number a host needs here, how many people are actually waiting, is
+ * the one number the specified format cannot show. A party of three turned
+ * away looks identical to a single guest.
+ *
+ * So it is stated here, with the party sizes and in the order to call them.
+ */
+function waitlistSection(tally: FinalTally): string | null {
+  if (tally.waitlisted.length === 0) return null;
+
+  const guests = tally.waitlisted.length;
+  const people = tally.waitlistedPeople;
+
+  return [
+    "",
+    RULE,
+    `WAITLIST: ${guests} ${guests === 1 ? "guest" : "guests"}, ` +
+      `${people} ${people === 1 ? "person" : "people"} in total`,
+    RULE,
+    "",
+    ...tally.waitlisted.map(
+      (w) =>
+        `  ${w.guest_id} | ${w.name} | ${w.email} | needs ${w.seats_requested} ` +
+        (w.seats_requested === 1 ? "seat" : "seats"),
+    ),
+    "",
+    guests === 1
+      ? "They accepted, but the room was full by the time their reply was"
+      : "They accepted, but the room was full by the time their replies were",
+    "counted, and each has been told they do not have a confirmed seat.",
+    "They are listed above in the order to call them if places free up.",
+  ].join("\n");
+}
+
+function silentVipSection(tally: FinalTally): string | null {
+  if (tally.silentVips.length === 0) return null;
+
+  const rule = RULE;
   const n = tally.silentVips.length;
 
   return [
-    report,
     "",
     rule,
     n === 1

@@ -287,7 +287,9 @@ export default function Dashboard({ runId }: { runId: string }) {
         </div>
         <p className="room__note">
           {room.free} free &middot; {data.counts.attending} attending &middot;{" "}
-          {data.counts.waitlisted} waitlisted &middot; {data.counts.awaiting}{" "}
+          {data.counts.waitlisted} waitlisted
+          {data.waitlist_people > 0 && ` (${data.waitlist_people} ${data.waitlist_people === 1 ? "person" : "people"})`}
+          {" "}&middot; {data.counts.awaiting}{" "}
           {/* Once the window has shut, nobody is awaiting anything. */}
           {data.closed ? "with no reply" : "awaiting a reply"}
         </p>
@@ -497,6 +499,32 @@ export default function Dashboard({ runId }: { runId: string }) {
               </div>
             )}
           </section>
+
+          {data.waitlist.length > 0 && (
+            <section className="alert" style={{ borderColor: "#e3c4a8", background: "#fdf3ec" }}>
+              <p className="alert__title" style={{ color: "var(--waitlist)" }}>
+                <AlertTriangle size={18} aria-hidden />
+                Waitlist &mdash; {data.waitlist.length}{" "}
+                {data.waitlist.length === 1 ? "guest" : "guests"},{" "}
+                {data.waitlist_people}{" "}
+                {data.waitlist_people === 1 ? "person" : "people"}
+              </p>
+              <ul className="alert__list">
+                {data.waitlist.map((w) => (
+                  <li key={w.guest_id}>
+                    <strong>{w.name}</strong> ({w.guest_id}) &mdash; needs{" "}
+                    {w.seats_requested}{" "}
+                    {w.seats_requested === 1 ? "seat" : "seats"}
+                  </li>
+                ))}
+              </ul>
+              <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
+                They accepted but the room was full. Each has been told they
+                have no confirmed seat. If places free up, call them in this
+                order.
+              </p>
+            </section>
+          )}
 
           {data.silent_vips.length > 0 && (
             <section className="alert">

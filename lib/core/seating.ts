@@ -71,7 +71,18 @@ export interface GuestOutcome {
   email: string;
   vip: boolean;
   status: FinalStatus;
+  /**
+   * Seats actually allocated. Zero for anyone not seated, including a
+   * waitlisted guest - which is what the specified report prints, and why it
+   * cannot by itself tell the host that anybody is waiting.
+   */
   seats: number;
+  /**
+   * Seats this party asked for: themselves plus anyone they are bringing.
+   * The same as `seats` when they were seated, and the number that matters
+   * when a place frees up and the host is deciding who to call.
+   */
+  seats_requested: number;
   /** True when this guest must never be emailed again. */
   suppressed: boolean;
   roster_order: number;
@@ -83,7 +94,15 @@ export interface FinalTally {
   dietary: DietaryNeed[];
   /** VIPs who never replied at all; each one gets its own escalation email. */
   silentVips: GuestOutcome[];
+  /**
+   * Guests who accepted and did not fit, in the order the seating walk
+   * considered them - VIPs first, then by when they replied. That is the
+   * order to call them in if places free up, so it is the order they are
+   * reported in.
+   */
   waitlisted: GuestOutcome[];
+  /** How many people are waiting, counting plus-ones. */
+  waitlistedPeople: number;
 }
 
 /** Does this guest count as having replied at all? */
@@ -149,6 +168,8 @@ export function finalise(guests: GuestState[], capacity: number): FinalTally {
       vip: g.vip,
       status,
       seats,
+      seats_requested:
+        g.attendance === "yes" ? 1 + Math.max(0, g.plus_ones) : 0,
       suppressed: g.opted_out,
       roster_order: g.roster_order,
     });
@@ -161,6 +182,17 @@ export function finalise(guests: GuestState[], capacity: number): FinalTally {
 
   const byId = new Map(guests.map((g) => [g.guest_id, g]));
 
+  // In the order the walk considered them, so the host knows who to call
+  // first if a place frees up.
+  const priority = new Map(allocation.order.map((id, i) => [id, i]));
+  const waitlisted = outcomes
+    .filter((o) => o.status === "WAITLISTED")
+    .sort(
+      (a, b) =>
+        (priority.get(a.guest_id) ?? Number.MAX_SAFE_INTEGER) -
+        (priority.get(b.guest_id) ?? Number.MAX_SAFE_INTEGER),
+    );
+
   return {
     outcomes,
     totalHeadcount,
@@ -169,7 +201,8 @@ export function finalise(guests: GuestState[], capacity: number): FinalTally {
       const g = byId.get(o.guest_id);
       return o.vip && g !== undefined && !hasReplied(g);
     }),
-    waitlisted: outcomes.filter((o) => o.status === "WAITLISTED"),
+    waitlisted,
+    waitlistedPeople: waitlisted.reduce((n, o) => n + o.seats_requested, 0),
   };
 }
 

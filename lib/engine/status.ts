@@ -109,6 +109,15 @@ export interface RunStatusView {
     replies: number;
   };
   dietary: DietaryNeed[];
+  /** Guests who accepted and did not fit, in the order to call them. */
+  waitlist: Array<{
+    guest_id: string;
+    name: string;
+    email: string;
+    seats_requested: number;
+  }>;
+  /** How many people are waiting, counting plus-ones. */
+  waitlist_people: number;
   silent_vips: Array<{
     guest_id: string;
     name: string;
@@ -357,6 +366,13 @@ export async function buildRunStatus(
     },
     counts,
     dietary,
+    waitlist: tally.waitlisted.map((w) => ({
+      guest_id: w.guest_id,
+      name: w.name,
+      email: w.email,
+      seats_requested: w.seats_requested,
+    })),
+    waitlist_people: tally.waitlistedPeople,
     silent_vips: tally.silentVips.map((v) => {
       const g = guests.find((x) => x.guest_id === v.guest_id);
       return {

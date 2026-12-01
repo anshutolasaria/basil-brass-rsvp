@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { renderReport, reportSubject } from "@/lib/core/report";
+import {
+  renderReport,
+  renderReportEmailBody,
+  reportSubject,
+} from "@/lib/core/report";
 import { finalise } from "@/lib/core/seating";
 import type { GuestState } from "@/lib/core/types";
 
@@ -246,5 +250,153 @@ describe("the final headcount report", () => {
 describe("the report subject", () => {
   it("is exactly '[EVENT_ID] Final headcount'", () => {
     expect(reportSubject("EV-01")).toBe("[EV-01] Final headcount");
+  });
+});
+
+describe("the waitlist, as the host is told about it", () => {
+  /**
+   * The specified report prints WAITLISTED | 0 because that column is seats
+   * *allocated*. So the number a host actually needs - how many people are
+   * waiting - is the one number it cannot show, and a party of three turned
+   * away looks exactly like a single guest.
+   */
+  const tally = () =>
+    finalise(
+      [
+        guest({
+          guest_id: "G001",
+          roster_order: 0,
+          name: "Neha Joshi",
+          attendance: "yes",
+          plus_ones: 1,
+          replies_count: 1,
+          last_clear_reply_at: at(1),
+        }),
+        guest({
+          guest_id: "G002",
+          roster_order: 1,
+          name: "Arjun Mehta",
+          attendance: "yes",
+          plus_ones: 2,
+          replies_count: 1,
+          last_clear_reply_at: at(2),
+        }),
+        guest({
+          guest_id: "G003",
+          roster_order: 2,
+          name: "Priya Nair",
+          attendance: "yes",
+          plus_ones: 0,
+          replies_count: 1,
+          last_clear_reply_at: at(3),
+        }),
+      ],
+      2,
+    );
+
+  it("leaves the specified report untouched", () => {
+    expect(renderReport(tally())).toBe(
+      [
+        "G001 | ATTENDING | 2",
+        "G002 | WAITLISTED | 0",
+        "G003 | WAITLISTED | 0",
+        "",
+        "Total headcount: 2",
+        "",
+        "Dietary requirements:",
+        "None",
+      ].join("\n"),
+    );
+  });
+
+  it("counts people, not guests, in the email to the host", () => {
+    const body = renderReportEmailBody(tally());
+    // Two guests did not fit, but between them that is four people.
+    expect(body).toContain("WAITLIST: 2 guests, 4 people in total");
+    expect(body).toContain("G002 | Arjun Mehta | g002@example.com | needs 3 seats");
+    expect(body).toContain("G003 | Priya Nair | g003@example.com | needs 1 seat");
+  });
+
+  it("lists them in the order to call them", () => {
+    const body = renderReportEmailBody(tally());
+    expect(body.indexOf("G002 | Arjun")).toBeLessThan(body.indexOf("G003 | Priya"));
+  });
+
+  it("puts a VIP at the head of the waitlist, whenever they replied", () => {
+    const body = renderReportEmailBody(
+      finalise(
+        [
+          guest({
+            guest_id: "G001",
+            roster_order: 0,
+            name: "Early Riser",
+            attendance: "yes",
+            plus_ones: 3,
+            replies_count: 1,
+            last_clear_reply_at: at(1),
+          }),
+          guest({
+            guest_id: "G002",
+            roster_order: 1,
+            name: "Late Vip",
+            vip: true,
+            attendance: "yes",
+            plus_ones: 3,
+            replies_count: 1,
+            last_clear_reply_at: at(9),
+          }),
+        ],
+        1,
+      ),
+    );
+    expect(body.indexOf("G002 | Late Vip")).toBeLessThan(
+      body.indexOf("G001 | Early Riser"),
+    );
+  });
+
+  it("says person and seat in the singular for one guest alone", () => {
+    const body = renderReportEmailBody(
+      finalise(
+        [
+          guest({
+            guest_id: "G001",
+            roster_order: 0,
+            name: "Seated",
+            attendance: "yes",
+            replies_count: 1,
+            last_clear_reply_at: at(1),
+          }),
+          guest({
+            guest_id: "G002",
+            roster_order: 1,
+            name: "Turned Away",
+            attendance: "yes",
+            replies_count: 1,
+            last_clear_reply_at: at(2),
+          }),
+        ],
+        1,
+      ),
+    );
+    expect(body).toContain("WAITLIST: 1 guest, 1 person in total");
+    expect(body).toContain("needs 1 seat");
+  });
+
+  it("says nothing at all when nobody was turned away", () => {
+    const full = finalise(
+      [
+        guest({
+          guest_id: "G001",
+          roster_order: 0,
+          name: "Neha",
+          attendance: "yes",
+          replies_count: 1,
+          last_clear_reply_at: at(1),
+        }),
+      ],
+      10,
+    );
+    expect(renderReportEmailBody(full)).toBe(renderReport(full));
+    expect(renderReportEmailBody(full)).not.toContain("WAITLIST");
   });
 });

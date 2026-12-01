@@ -355,8 +355,30 @@ One line per guest in the original roster order. `ATTENDING` seats are
 seated people only, sorted by count descending then by name; with none, the
 section reads `None`.
 
-When a VIP never replied, the email carries one more section below that block,
-after a rule:
+A waitlisted guest reads `WAITLISTED | 0` there, because that column is seats
+*allocated* and they were allocated none. Which means the number a host most
+needs - how many people are actually waiting - is the one number that format
+cannot show: a party of three turned away looks identical to a single guest.
+So the email to the host carries it below the report, after a rule:
+
+```
+----------------------------------------------------------
+WAITLIST: 2 guests, 4 people in total
+----------------------------------------------------------
+
+  G002 | Arjun Mehta | arjun@example.com | needs 3 seats
+  G004 | Priya Nair  | priya@example.com | needs 1 seat
+
+They accepted, but the room was full by the time their replies were
+counted, and each has been told they do not have a confirmed seat.
+They are listed above in the order to call them if places free up.
+```
+
+They are listed in the order the seating walk considered them - VIPs first,
+then by when they replied - which is the order to call them in if places free
+up.
+
+When a VIP never replied, the email carries one more section after that:
 
 ```
 ----------------------------------------------------------
