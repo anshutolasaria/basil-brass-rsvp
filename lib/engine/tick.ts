@@ -58,7 +58,10 @@ export interface TickResult {
   errors: string[];
 }
 
-function toEventContext(run: repo.RunRecord): EventContext {
+function toEventContext(
+  run: repo.RunRecord,
+  deps?: EngineDeps,
+): EventContext {
   return {
     event_id: run.event_id,
     event_name: run.event_name,
@@ -66,6 +69,8 @@ function toEventContext(run: repo.RunRecord): EventContext {
     venue_capacity: run.venue_capacity,
     invites_started_at: run.invites_started_at,
     window_closes_at: run.window_closes_at,
+    agency_email:
+      deps?.mailer?.address() || (process.env.GMAIL_USER ?? "").trim(),
   };
 }
 
@@ -140,6 +145,7 @@ export async function flushEmails(
         to: email.to_email,
         subject: email.subject,
         text: email.body,
+        html: email.body_html,
         inReplyTo: email.in_reply_to,
         references: email.in_reply_to,
       });
@@ -404,7 +410,7 @@ async function handleBounce(
         outcome: "bounce",
       });
 
-      const content = bounceAlertEmail(toEventContext(run), guest);
+      const content = bounceAlertEmail(toEventContext(run, deps), guest);
       await repo.queueEmail({
         run_id: run.run_id,
         guest_id: guest.guest_id,
@@ -413,6 +419,7 @@ async function handleBounce(
         to_email: run.host_email,
         subject: content.subject,
         body: content.body,
+      body_html: content.html ?? null,
       });
 
       await repo.log(
@@ -451,7 +458,7 @@ async function queueDueEmails(
 ): Promise<void> {
   const now = deps.now();
   const due = computeDueWork(guests as GuestState[], toTimers(run), now);
-  const event = toEventContext(run);
+  const event = toEventContext(run, deps);
   const byId = new Map(guests.map((g) => [g.guest_id, g]));
 
   for (const reminder of due.reminders) {
@@ -466,6 +473,7 @@ async function queueDueEmails(
       to_email: guest.email,
       subject: content.subject,
       body: content.body,
+      body_html: content.html ?? null,
       in_reply_to: guest.invite_message_id,
     });
     if (queued) {
@@ -486,6 +494,7 @@ async function queueDueEmails(
       to_email: guest.email,
       subject: content.subject,
       body: content.body,
+      body_html: content.html ?? null,
       in_reply_to: guest.invite_message_id,
     });
     if (queued) {
@@ -511,7 +520,7 @@ async function closeRun(
   const now = deps.now();
   const guests = await repo.getGuests(run.run_id);
   const tally = finalise(guests as GuestState[], run.venue_capacity);
-  const event = toEventContext(run);
+  const event = toEventContext(run, deps);
 
   await repo.saveFinalOutcomes(run.run_id, tally.outcomes);
 
@@ -535,6 +544,7 @@ async function closeRun(
       to_email: outcome.email,
       subject: content.subject,
       body: content.body,
+      body_html: content.html ?? null,
     });
   }
 
@@ -551,6 +561,7 @@ async function closeRun(
       to_email: run.host_email,
       subject: content.subject,
       body: content.body,
+      body_html: content.html ?? null,
     });
   }
 

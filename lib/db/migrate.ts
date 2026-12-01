@@ -76,6 +76,10 @@ async function runMigrations(sql: Sql): Promise<void> {
   // 1 actually went out, not from the invitation.
   await sql`alter table guests add column if not exists last_reminder_at timestamptz`;
 
+  // The designed half of each email. The plain-text body stays the
+  // authority; this is what most clients will actually show.
+  await sql`alter table emails add column if not exists body_html text`;
+
   await sql`
     create table if not exists emails (
       id          bigserial primary key,

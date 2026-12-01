@@ -267,7 +267,27 @@ describe("the whole event lifecycle", () => {
     expect(final?.closed).toBe(true);
     expect(final?.room.used).toBe(4);
     expect(final?.room.used).toBeLessThanOrEqual(5);
-    expect(final?.report).toBe(toHost[1].text);
+    // What the host received carries the VIP section; what the report
+    // endpoint serves is the specified format and nothing else, so anything
+    // comparing it byte for byte sees exactly what the brief describes.
+    expect(final?.report_email).toBe(toHost[1].text);
+    expect(final?.report).toBe(
+      [
+        "G001 | ATTENDING | 2",
+        "G002 | ATTENDING | 1",
+        "G003 | NO_REPLY | 0",
+        "G004 | DECLINED | 0",
+        "G005 | WAITLISTED | 0",
+        "G006 | DECLINED | 0",
+        "G007 | ATTENDING | 1",
+        "",
+        "Total headcount: 4",
+        "",
+        "Dietary requirements:",
+        "Vegetarian: 2",
+      ].join("\n"),
+    );
+    expect(final?.report).not.toContain("NEEDS YOUR ATTENTION");
     expect(final?.dietary).toEqual([{ requirement: "Vegetarian", count: 2 }]);
   });
 

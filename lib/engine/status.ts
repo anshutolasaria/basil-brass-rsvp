@@ -1,4 +1,4 @@
-import { renderReport } from "../core/report";
+import { renderReport, renderReportEmailBody } from "../core/report";
 import { finalise, provisionalSeats } from "../core/seating";
 import { sortDietary, mergeDietary } from "../core/dietary";
 import type { DietaryNeed, GuestState } from "../core/types";
@@ -118,7 +118,10 @@ export interface RunStatusView {
   escalations_sent: number;
   guests: GuestView[];
   activity: ActivityItem[];
+  /** The specified format, byte for byte. The report endpoint serves this. */
   report: string | null;
+  /** What the host received: the above, plus unconfirmed VIPs if any. */
+  report_email: string | null;
   report_sent_at: string | null;
   config: {
     database: boolean;
@@ -366,7 +369,16 @@ export async function buildRunStatus(
     escalations_sent: emails.filter((e) => e.kind === "escalation" && e.status === "sent").length,
     guests: guestViews,
     activity,
-    report: closed ? (reportRow?.body ?? renderReport(tally)) : null,
+    /**
+     * The report in the specified format, and nothing else. Always rendered
+     * rather than read back from the sent email, because the email adds a
+     * section about unconfirmed VIPs below it - useful to a host reading their
+     * inbox, wrong for anything comparing this against the specified format.
+     * `/api/events/{run_id}/report` serves exactly this.
+     */
+    report: closed ? renderReport(tally) : null,
+    /** What the host actually received, extra section and all. */
+    report_email: closed ? (reportRow?.body ?? renderReportEmailBody(tally)) : null,
     report_sent_at: reportRow?.sent_at ? reportRow.sent_at.toISOString() : null,
     config: {
       database: databaseUrl() !== null,

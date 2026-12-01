@@ -2,6 +2,7 @@ import { renderReportEmailBody, reportSubject } from "../core/report";
 import type { FinalTally, GuestOutcome } from "../core/seating";
 import type { ValidationError } from "../core/types";
 import { istFull, istTime, sameIstDay } from "../time";
+import { chips, esc, panel, para, shell } from "./html";
 
 /**
  * Every outbound email, as plain text. Pure functions: subject in, body out,
@@ -32,7 +33,10 @@ export const DIETARY_EXAMPLES =
 
 export interface EmailContent {
   subject: string;
+  /** The plain-text body. Always present, always the authority. */
   body: string;
+  /** The designed version, where the message has one. */
+  html?: string;
 }
 
 export interface EventContext {
@@ -43,6 +47,8 @@ export interface EventContext {
   /** When the invitations went out. Only used to phrase the deadline. */
   invites_started_at: Date;
   window_closes_at: Date;
+  /** The mailbox guests reply to, for the one-tap buttons. */
+  agency_email: string;
 }
 
 export interface GuestContext {
@@ -99,6 +105,81 @@ function deadlinePhrase(event: EventContext): string {
     : `${istFull(event.window_closes_at)} (IST)`;
 }
 
+/** The dietary prompts, as chips in the HTML version. */
+const DIETARY_CHIPS = [
+  "Vegetarian",
+  "Vegan",
+  "Jain",
+  "Eggetarian",
+  "Gluten-free",
+  "Lactose intolerant",
+  "Nut allergy",
+  "Halal",
+  "Kosher",
+];
+
+/**
+ * A one-tap answer: a mailto: link that opens the guest's own mail client
+ * with the reply already written.
+ *
+ * This is the only interaction an email can offer that works everywhere - no
+ * form can post anywhere from an inbox. The guest edits the two lines if they
+ * need to and sends; it arrives as an ordinary reply and is read exactly like
+ * a typed one. A guest who ignores the buttons entirely loses nothing.
+ *
+ * There is deliberately no "not sure" button. The host needs a decision, and
+ * offering indecision as a first-class choice invites it. A guest who really
+ * is unsure can still say so in their own words, and the clarifying email
+ * still goes out when they do.
+ */
+function replyAction(event: EventContext, body: string): string {
+  const subject = `Re: [${event.event_id}] ${event.event_name}`;
+  return `mailto:${event.agency_email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function yesAction(event: EventContext): string {
+  return replyAction(
+    event,
+    [
+      "Yes, I'll be there.",
+      "",
+      "Bringing with me: no one",
+      "Dietary requirements: none",
+      "",
+      "(Change the two lines above if they are not right, then just send",
+      "this email.)",
+    ].join("\n"),
+  );
+}
+
+function noAction(event: EventContext): string {
+  return replyAction(event, "Sorry, I can't make it this time.");
+}
+
+/** The two-button row every guest email carries. */
+function guestActions(event: EventContext) {
+  return [
+    { href: yesAction(event), label: "Yes, I'll be there", tone: "primary" as const },
+    { href: noAction(event), label: "Sorry, I can't make it", tone: "quiet" as const },
+  ];
+}
+
+/** The "also tell us" panel, shared by the invitation and the reminders. */
+function tellUsPanel(): string {
+  return panel(
+    "Also tell us",
+    [
+      para(
+        "<strong>Is anyone coming with you?</strong> If so, how many are you bringing? We already have you down, so this is just the extra guests.",
+      ),
+      para(
+        "<strong>Any dietary requirements</strong> for anyone in your party?",
+      ),
+      `<div style="padding-top:2px;">${chips(DIETARY_CHIPS)}</div>`,
+    ].join(""),
+  );
+}
+
 /** 1. The invitation. Exactly one per guest, sent right after a valid upload. */
 export function inviteEmail(
   event: EventContext,
@@ -130,6 +211,27 @@ export function inviteEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: "Basil & Brass Events \u00b7 RSVP",
+      title: event.event_name,
+      preheader: `Please let us know if you can join us - we confirm numbers ${deadlinePhrase(event)}.`,
+      rows: [
+        { label: "Replies close", value: deadlinePhrase(event) },
+        { label: "Room holds", value: `${event.venue_capacity} guests` },
+        { label: "Reference", value: event.event_id },
+      ],
+      paragraphs: [
+        para(
+          `Dear ${esc(firstName(guest.name))}, it would be our pleasure to welcome you.`,
+        ),
+      ],
+      actionsIntro:
+        "Tap one and it opens an ordinary email reply, already written. Send it as it is, or edit it first - your answer comes back to us as an email, and nothing is submitted anywhere.",
+      actions: guestActions(event),
+      blocks: [tellUsPanel()],
+      footnote:
+        "Prefer to type? Just reply to this email in your own words - we read it properly.",
+    }),
   };
 }
 
@@ -171,6 +273,23 @@ export function reminderEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: `Basil & Brass Events \u00b7 Reminder ${seq} of 2`,
+      title: event.event_name,
+      preheader: `We close the list ${deadlinePhrase(event)}.`,
+      rows: [
+        { label: "Replies close", value: deadlinePhrase(event) },
+        { label: "Reference", value: event.event_id },
+      ],
+      paragraphs: [
+        para(`Dear ${esc(firstName(guest.name))},`),
+        para(opening.join(" ")),
+        para("<strong>Will you be joining us?</strong>"),
+      ],
+      actions: guestActions(event),
+      blocks: [tellUsPanel()],
+      footnote: "A single line in reply is more than enough.",
+    }),
   };
 }
 
@@ -203,6 +322,21 @@ export function clarifyEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: "Basil & Brass Events \u00b7 Quick check",
+      title: event.event_name,
+      preheader: "We weren't sure whether that was a yes or a no.",
+      paragraphs: [
+        para(`Dear ${esc(firstName(guest.name))},`),
+        para(
+          "Thank you for coming back to us. We would rather ask than assume, and we weren't quite certain from your note whether that was a yes or a no.",
+        ),
+        para("<strong>Could you confirm, in a line?</strong>"),
+      ],
+      actions: guestActions(event),
+      blocks: [tellUsPanel()],
+      footnote: `We confirm the numbers ${deadlinePhrase(event)}. If we haven't heard from you by then, we will assume with regret that you are unable to join us.`,
+    }),
   };
 }
 
@@ -231,6 +365,35 @@ export function waitlistEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: "Basil & Brass Events \u00b7 Waitlist",
+      title: event.event_name,
+      spine: "#9a4b0f",
+      preheader: "You do not have a confirmed seat - you are on the waitlist.",
+      paragraphs: [
+        para(`Dear ${esc(firstName(guest.name))},`),
+        para(
+          "Thank you for accepting our invitation, and for replying so promptly.",
+        ),
+        para(
+          `We are sorry to say that the room has reached its capacity of ${event.venue_capacity} guests, and we have not been able to confirm a place for you.`,
+        ),
+      ],
+      blocks: [
+        panel(
+          "Where this leaves you",
+          [
+            para("<strong>You do not have a confirmed seat.</strong>"),
+            para(
+              "You are on the waitlist, and we will write to you the moment a place becomes available.",
+            ),
+          ].join(""),
+          "brass",
+        ),
+      ],
+      footnote:
+        "We are genuinely sorry for the disappointment, and grateful that you replied as quickly as you did.",
+    }),
   };
 }
 
@@ -257,6 +420,35 @@ export function escalationEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: "Basil & Brass Events \u00b7 Escalation",
+      title: event.event_name,
+      spine: "#7a5a14",
+      preheader: `${guest.name} is a VIP and has not replied.`,
+      paragraphs: [para("<strong>A VIP guest has not responded.</strong>")],
+      blocks: [
+        panel(
+          "The guest",
+          [
+            para(`<strong>${esc(guest.name)}</strong> \u00b7 ${esc(guest.guest_id)}`),
+            para(esc(guest.email), true),
+            para(`Reminders sent: ${remindersSent}`, true),
+          ].join(""),
+          "brass",
+        ),
+        panel(
+          "This is your call",
+          [
+            para(
+              "This VIP has not replied. They are <strong>NOT</strong> counted in the headcount.",
+            ),
+            para(
+              "If you would like to hold a seat for them, you will need to do that yourself - the agent will send them nothing further for this event.",
+            ),
+          ].join(""),
+        ),
+      ],
+    }),
   };
 }
 
@@ -296,6 +488,39 @@ export function bounceAlertEmail(
       "",
       signature(),
     ].join("\n"),
+    html: shell({
+      eyebrow: "Basil & Brass Events \u00b7 Undeliverable",
+      title: event.event_name,
+      spine: "#9a4b0f",
+      preheader: `The invitation to ${guest.name} could not be delivered.`,
+      paragraphs: [
+        para(
+          "<strong>We could not deliver the invitation to one of your guests.</strong> The mail server rejected the address, which usually means it is mistyped.",
+        ),
+      ],
+      blocks: [
+        panel(
+          "The address that failed",
+          [
+            para(`<strong>${esc(guest.name)}</strong> \u00b7 ${esc(guest.guest_id)}`),
+            para(esc(guest.email), true),
+          ].join(""),
+          "brass",
+        ),
+        panel(
+          "What happens now",
+          [
+            para("This guest has not seen the invitation."),
+            para(
+              "We have stopped writing to that address so it is not rejected again. Unless it is corrected they will appear as <strong>NO_REPLY</strong> in the final headcount, and will not be counted.",
+            ),
+            para(
+              `If you have the correct address, please upload a corrected guest list before ${deadlinePhrase(event)}.`,
+            ),
+          ].join(""),
+        ),
+      ],
+    }),
   };
 }
 

@@ -110,6 +110,7 @@ export async function handleUpload(
     venue_capacity: run.venue_capacity,
     invites_started_at: run.invites_started_at,
     window_closes_at: run.window_closes_at,
+    agency_email: deps.mailer?.address() || (process.env.GMAIL_USER ?? "").trim(),
   };
 
   // Queue every invitation first, so even a timeout mid-send leaves a complete
@@ -124,6 +125,7 @@ export async function handleUpload(
       to_email: guest.email,
       subject: content.subject,
       body: content.body,
+      body_html: content.html ?? null,
     });
   }
 

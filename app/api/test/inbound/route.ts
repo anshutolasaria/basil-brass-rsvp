@@ -137,3 +137,8 @@ export async function POST(request: Request) {
     });
   });
 }
+
+/** CORS preflight. The allow-headers come from next.config.ts. */
+export async function OPTIONS() {
+  return new Response(null, { status: 204 });
+}

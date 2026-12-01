@@ -19,7 +19,10 @@ export class MailNotConfiguredError extends Error {
 export interface SendInput {
   to: string;
   subject: string;
+  /** Always present. Clients that refuse HTML show this. */
   text: string;
+  /** The designed version, where the message has one. */
+  html?: string | null;
   inReplyTo?: string | null;
   references?: string | null;
 }
@@ -106,7 +109,10 @@ export const gmailMailer: Mailer = {
       from: { name: DISPLAY_NAME, address: user },
       to: input.to,
       subject: input.subject,
+      // Both parts, always in this order: a client that cannot or will not
+      // render HTML falls back to the text without losing anything.
       text: input.text,
+      html: input.html ?? undefined,
       inReplyTo: input.inReplyTo ?? undefined,
       references: input.references ?? input.inReplyTo ?? undefined,
       headers: { "X-Basil-Brass": "rsvp-agent" },

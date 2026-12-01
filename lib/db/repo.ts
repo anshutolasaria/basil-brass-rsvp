@@ -44,6 +44,7 @@ export interface EmailRecord {
   to_email: string;
   subject: string;
   body: string;
+  body_html: string | null;
   status: "pending" | "sent" | "failed" | "suppressed";
   attempts: number;
   error: string | null;
@@ -401,6 +402,7 @@ export interface QueueEmailInput {
   to_email: string;
   subject: string;
   body: string;
+  body_html?: string | null;
   in_reply_to?: string | null;
 }
 
@@ -416,10 +418,11 @@ export async function queueEmail(
 ): Promise<EmailRecord | null> {
   const sql = await db();
   const rows = await sql<EmailRecord[]>`
-    insert into emails (run_id, guest_id, kind, seq, to_email, subject, body, in_reply_to)
+    insert into emails (run_id, guest_id, kind, seq, to_email, subject, body, body_html, in_reply_to)
     values (
       ${input.run_id}, ${input.guest_id}, ${input.kind}, ${input.seq ?? 1},
-      ${input.to_email}, ${input.subject}, ${input.body}, ${input.in_reply_to ?? null}
+      ${input.to_email}, ${input.subject}, ${input.body}, ${input.body_html ?? null},
+      ${input.in_reply_to ?? null}
     )
     on conflict (run_id, guest_id, kind, seq) do nothing
     returning *
@@ -590,6 +593,29 @@ export async function acquireLock(
   });
   const result = rows as unknown as Array<{ holder: string }>;
   return result.length > 0 && result[0].holder === holder;
+}
+
+/**
+ * Extend a lease the caller already holds.
+ *
+ * `acquireLock` only takes a lease that has expired, which is right for
+ * competing workers but wrong for one that is deliberately handing work to
+ * its own next invocation: it would have to let the lease lapse first, and
+ * anything else could grab it in the gap.
+ */
+export async function renewLock(
+  name: string,
+  holder: string,
+  ttlSeconds: number,
+): Promise<boolean> {
+  const sql = await db();
+  const rows = await sql`
+    update tick_locks
+    set expires_at = now() + make_interval(secs => ${ttlSeconds}), acquired_at = now()
+    where name = ${name} and holder = ${holder}
+    returning holder
+  `;
+  return rows.length > 0;
 }
 
 export async function releaseLock(name: string, holder: string): Promise<void> {

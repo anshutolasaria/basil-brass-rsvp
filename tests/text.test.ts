@@ -120,6 +120,7 @@ const EVENT: EventContext = {
   event_name: "Annual Client Dinner",
   host_email: "host@example.com",
   venue_capacity: 60,
+  agency_email: "events@basilbrass.test",
   invites_started_at: new Date("2026-12-01T04:45:00Z"), // 10:15 IST
   window_closes_at: new Date("2026-12-01T05:30:00Z"), // 11:00 IST
 };

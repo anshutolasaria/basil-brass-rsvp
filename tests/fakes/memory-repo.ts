@@ -71,6 +71,7 @@ export interface EmailRecord {
   to_email: string;
   subject: string;
   body: string;
+  body_html: string | null;
   status: "pending" | "sent" | "failed" | "suppressed";
   attempts: number;
   error: string | null;
@@ -347,6 +348,7 @@ export interface QueueEmailInput {
   to_email: string;
   subject: string;
   body: string;
+  body_html?: string | null;
   in_reply_to?: string | null;
 }
 
@@ -372,6 +374,7 @@ export async function queueEmail(
     to_email: input.to_email,
     subject: input.subject,
     body: input.body,
+    body_html: input.body_html ?? null,
     status: "pending",
     attempts: 0,
     error: null,
@@ -494,6 +497,17 @@ export async function acquireLock(
   const nowMs = Date.now();
   if (existing && existing.expiresAt > nowMs) return false;
   locks.set(name, { holder, expiresAt: nowMs + ttlSeconds * 1000 });
+  return true;
+}
+
+export async function renewLock(
+  name: string,
+  holder: string,
+  ttlSeconds: number,
+): Promise<boolean> {
+  const existing = locks.get(name);
+  if (!existing || existing.holder !== holder) return false;
+  locks.set(name, { holder, expiresAt: Date.now() + ttlSeconds * 1000 });
   return true;
 }
 

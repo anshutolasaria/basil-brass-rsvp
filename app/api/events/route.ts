@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { baseUrlFrom, safeRoute } from "@/lib/api";
+import { continueChain } from "@/lib/engine/chain";
 import { MAX_UPLOAD_BYTES } from "@/lib/core/workbook";
 import { listRuns } from "@/lib/db/repo";
 import { defaultDeps } from "@/lib/engine/deps";
@@ -80,14 +81,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await handleUpload(
-      defaultDeps(),
-      { buffer, name },
-      baseUrlFrom(request),
-    );
+    const deps = defaultDeps();
+    const baseUrl = baseUrlFrom(request);
+    const result = await handleUpload(deps, { buffer, name }, baseUrl);
 
     if (!result.ok) return NextResponse.json(result, { status: 400 });
-    return NextResponse.json(result, { status: 201 });
+
+    // Start the clock. From here the event drives itself even if nobody ever
+    // opens the dashboard and no external scheduler is configured.
+    const chain = await continueChain(baseUrl, deps.now());
+
+    return NextResponse.json({ ...result, chain }, { status: 201 });
   });
 }
 
@@ -134,4 +138,9 @@ async function extractFile(request: Request): Promise<Extracted> {
   const disposition = request.headers.get("content-disposition") ?? "";
   const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
   return { buffer: raw, name: match ? decodeURIComponent(match[1]) : "upload.xlsx" };
+}
+
+/** CORS preflight. The allow-headers come from next.config.ts. */
+export async function OPTIONS() {
+  return new Response(null, { status: 204 });
 }
