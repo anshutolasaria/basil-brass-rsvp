@@ -1,5 +1,5 @@
 import { parseWorkbook } from "../core/workbook";
-import type { ValidationError } from "../core/types";
+import type { EventRow, GuestRow, ValidationError } from "../core/types";
 import * as repo from "../db/repo";
 import { describeMailError } from "../mail/sender";
 import { inviteEmail, uploadErrorEmail, type EventContext } from "../mail/templates";
@@ -86,21 +86,33 @@ export async function handleUpload(
     return failure;
   }
 
-  const event = parsed.event!;
+  return startRun(deps, parsed.event!, parsed.guests, parsed.warnings, file.name, baseUrl);
+}
+
+/**
+ * Create a run and send its invitations.
+ *
+ * Split out of `handleUpload` because the same thing has to happen when an
+ * event is run again from a roster already in the database - a host whose
+ * event has closed should not have to find the spreadsheet again to start
+ * another round.
+ */
+export async function startRun(
+  deps: EngineDeps,
+  event: EventRow,
+  guests: GuestRow[],
+  parseWarnings: string[],
+  fileName: string,
+  baseUrl: string,
+): Promise<UploadSuccess> {
   const now = deps.now();
-  const run = await repo.createRun(
-    event,
-    parsed.guests,
-    parsed.warnings,
-    file.name,
-    now,
-  );
+  const run = await repo.createRun(event, guests, parseWarnings, fileName, now);
 
   await repo.log(
     run.run_id,
     null,
     "created",
-    `${parsed.guests.length} guests, capacity ${event.venue_capacity}, window ${event.rsvp_window_minutes} min.`,
+    `${guests.length} guests, capacity ${event.venue_capacity}, window ${event.rsvp_window_minutes} min.`,
   );
 
   const context: EventContext = {
@@ -115,7 +127,7 @@ export async function handleUpload(
 
   // Queue every invitation first, so even a timeout mid-send leaves a complete
   // list of work for the next tick to finish.
-  for (const guest of parsed.guests) {
+  for (const guest of guests) {
     const content = inviteEmail(context, guest);
     await repo.queueEmail({
       run_id: run.run_id,
@@ -134,7 +146,7 @@ export async function handleUpload(
   if (stillPending === 0) await repo.setRunStatus(run.run_id, "OPEN");
   await repo.touchTick(run.run_id, deps.now());
 
-  const warnings = [...parsed.warnings];
+  const warnings = [...parseWarnings];
   for (const error of flush.errors) {
     warnings.push(`Some invitations could not be sent yet: ${error}`);
   }
@@ -143,7 +155,7 @@ export async function handleUpload(
     ok: true,
     run_id: run.run_id,
     event_id: run.event_id,
-    guests: parsed.guests.length,
+    guests: guests.length,
     invites_sent: flush.sent,
     invites_pending: stillPending,
     window_closes_at: run.window_closes_at.toISOString(),

@@ -582,6 +582,13 @@ a:hover {
   font-size: 13.5px;
 }
 
+.header-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .header-row {
   display: flex;
   flex-wrap: wrap;

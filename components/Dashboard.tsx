@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -13,6 +14,8 @@ import {
   Copy,
   Loader2,
   RefreshCw,
+  RotateCcw,
+  Upload,
 } from "lucide-react";
 import type { RunStatusView } from "@/lib/engine/status";
 import { countdown, istFull, istTime } from "@/lib/time";
@@ -47,12 +50,18 @@ const EMAIL_KIND: Record<string, string> = {
 };
 
 export default function Dashboard({ runId }: { runId: string }) {
+  const router = useRouter();
   const [data, setData] = useState<RunStatusView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
+  // Running the event again emails every guest on the list, so the button
+  // asks once before it does that.
+  const [confirmRerun, setConfirmRerun] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const [rerunError, setRerunError] = useState<string | null>(null);
   const ticking = useRef(false);
 
   const load = useCallback(async (): Promise<RunStatusView | null> => {
@@ -97,6 +106,31 @@ export default function Dashboard({ runId }: { runId: string }) {
     },
     [runId, load],
   );
+
+  /** Start the same roster again, as a fresh run with its own clock. */
+  const rerun = useCallback(async () => {
+    setRerunning(true);
+    setRerunError(null);
+    try {
+      const response = await fetch(`/api/events/${runId}/rerun`, {
+        method: "POST",
+      });
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        run_id?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.ok || !payload.run_id) {
+        setRerunError(payload.error ?? `Could not start again (HTTP ${response.status}).`);
+        setRerunning(false);
+        return;
+      }
+      router.push(`/events/${payload.run_id}`);
+    } catch (e) {
+      setRerunError(e instanceof Error ? e.message : "Could not start again.");
+      setRerunning(false);
+    }
+  }, [runId, router]);
 
   // Poll every 15 seconds. The poll doubles as a backup scheduler: if nothing
   // has processed this event for a minute, the open dashboard nudges it.
@@ -204,19 +238,27 @@ export default function Dashboard({ runId }: { runId: string }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void tick(true)}
-          disabled={checking || data.closed}
-        >
-          {checking ? (
-            <Loader2 size={17} className="spin" aria-hidden />
-          ) : (
-            <RefreshCw size={17} aria-hidden />
+        <div className="header-actions">
+          {!data.closed && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void tick(true)}
+              disabled={checking}
+            >
+              {checking ? (
+                <Loader2 size={17} className="spin" aria-hidden />
+              ) : (
+                <RefreshCw size={17} aria-hidden />
+              )}
+              {checking ? "Checking..." : "Check inbox now"}
+            </button>
           )}
-          {checking ? "Checking..." : "Check inbox now"}
-        </button>
+          <Link className={data.closed ? "btn" : "btn btn--ghost"} href="/">
+            <Upload size={17} aria-hidden />
+            New event
+          </Link>
+        </div>
       </header>
 
       {error && (
@@ -316,6 +358,70 @@ export default function Dashboard({ runId }: { runId: string }) {
             </button>
           </div>
           <pre className="mono">{data.report}</pre>
+        </section>
+      )}
+
+      {data.closed && (
+        <section className="card">
+          <div className="header-row" style={{ alignItems: "center" }}>
+            <div style={{ minWidth: 0 }}>
+              <h2 className="card__title serif">This event is finished</h2>
+              <p className="card__sub" style={{ marginBottom: 0 }}>
+                {confirmRerun
+                  ? `Running it again emails all ${data.counts.guests} guests a fresh invitation and starts a new ${data.rsvp_window_minutes}-minute window. The results above are kept.`
+                  : "Start another round with the same guest list, or upload a different one."}
+              </p>
+            </div>
+            <div className="header-actions">
+              {confirmRerun ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void rerun()}
+                    disabled={rerunning}
+                  >
+                    {rerunning ? (
+                      <Loader2 size={17} className="spin" aria-hidden />
+                    ) : (
+                      <RotateCcw size={17} aria-hidden />
+                    )}
+                    {rerunning
+                      ? "Sending invitations..."
+                      : `Yes, email all ${data.counts.guests} again`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => setConfirmRerun(false)}
+                    disabled={rerunning}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setConfirmRerun(true)}
+                  >
+                    <RotateCcw size={17} aria-hidden />
+                    Run this again
+                  </button>
+                  <Link className="btn btn--ghost" href="/">
+                    <Upload size={17} aria-hidden />
+                    Upload a different list
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+          {rerunError && (
+            <p className="small" style={{ color: "var(--waitlist)", marginBottom: 0, marginTop: 12 }}>
+              {rerunError}
+            </p>
+          )}
         </section>
       )}
 
@@ -461,8 +567,7 @@ export default function Dashboard({ runId }: { runId: string }) {
 
       <p className="small muted" style={{ textAlign: "center" }}>
         This page updates itself every few seconds. Final headcount is sent to the
-        host only &mdash; the caterer is never contacted. &middot;{" "}
-        <Link href="/">Upload another list</Link>
+        host only &mdash; the caterer is never contacted.
       </p>
     </main>
   );
