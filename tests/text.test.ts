@@ -120,6 +120,7 @@ const EVENT: EventContext = {
   event_name: "Annual Client Dinner",
   host_email: "host@example.com",
   venue_capacity: 60,
+  invites_started_at: new Date("2026-12-01T04:45:00Z"), // 10:15 IST
   window_closes_at: new Date("2026-12-01T05:30:00Z"), // 11:00 IST
 };
 
@@ -168,10 +169,90 @@ describe("email templates", () => {
 
   it("asks the three questions in the invitation", () => {
     const body = inviteEmail(EVENT, GUEST).body.toLowerCase();
-    expect(body).toMatch(/able to join/);
-    expect(body).toMatch(/bringing anyone/);
-    expect(body).toMatch(/dietary requirements/);
+    expect(body).toMatch(/will you be joining us/);
+    expect(body).toMatch(/accompanying you/);
+    expect(body).toMatch(/dietary requirement/);
     expect(body).toMatch(/reply to this email/);
+  });
+
+  it("says the deadline is today when the window closes the same day", () => {
+    // The event is on the day the invitations go out and the host wants the
+    // headcount within two hours, so "today at 11:00" is the honest phrasing.
+    for (const content of [
+      inviteEmail(EVENT, GUEST),
+      reminderEmail(EVENT, GUEST, 1),
+      clarifyEmail(EVENT, GUEST),
+    ]) {
+      expect(content.body).toContain("today at 11:00 (IST)");
+    }
+  });
+
+  it("falls back to a full date when the window crosses midnight", () => {
+    const overnight = {
+      ...EVENT,
+      invites_started_at: new Date("2026-12-01T17:00:00Z"), // 22:30 IST
+      window_closes_at: new Date("2026-12-01T20:00:00Z"), // 01:30 IST next day
+    };
+    expect(inviteEmail(overnight, GUEST).body).toContain("02 Dec 2026, 01:30 (IST)");
+  });
+
+  it("asserts nothing about the event that the spreadsheet did not say", () => {
+    // The agent knows the event's name, the room's capacity and the deadline.
+    // It does not know the date, the time of day, the venue or the menu, so it
+    // must not imply any of them.
+    const everything = [
+      inviteEmail(EVENT, GUEST),
+      reminderEmail(EVENT, GUEST, 1),
+      reminderEmail(EVENT, GUEST, 2),
+      clarifyEmail(EVENT, GUEST),
+      waitlistEmail(EVENT, GUEST),
+    ]
+      .map((e) => `${e.subject} ${e.body}`)
+      .join(" ")
+      .toLowerCase();
+
+    for (const invented of [
+      "this evening",
+      "the evening below",
+      "tonight",
+      "this afternoon",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday",
+      "next one",
+      "dress",
+      "venue is",
+      "the menu",
+      "drinks",
+      "parking",
+    ]) {
+      expect(everything).not.toContain(invented);
+    }
+  });
+
+  it("names dietary requirements guests will recognise", () => {
+    for (const content of [
+      inviteEmail(EVENT, GUEST),
+      reminderEmail(EVENT, GUEST, 1),
+      clarifyEmail(EVENT, GUEST),
+    ]) {
+      const body = content.body.toLowerCase();
+      for (const example of [
+        "vegetarian",
+        "vegan",
+        "jain",
+        "gluten-free",
+        "lactose intolerant",
+        "nut allergy",
+        "halal",
+      ]) {
+        expect(body).toContain(example);
+      }
+    }
   });
 
   it("puts the required sentence in the escalation, with the guest's details", () => {
@@ -211,8 +292,14 @@ describe("email templates", () => {
       ],
       "roster.xlsx",
     ).body;
-    expect(body).toContain("Guests sheet, row 4, (G003): email is missing.");
-    expect(body).toMatch(/no invitations were sent/i);
+    expect(body).toContain("Guests sheet, row 4, guest G003");
+    expect(body).toContain("email is missing.");
+    expect(body).toMatch(/no invitations have been sent/i);
+    expect(body).toMatch(/not one guest has been contacted/i);
+    // The point of the email: say plainly that nothing happens until a
+    // corrected file arrives.
+    expect(body).toMatch(/only once a corrected file has been/i);
+    expect(body).toMatch(/clarify/i);
   });
 
   it("mentions no caterer anywhere", () => {

@@ -55,6 +55,7 @@ export interface GuestStateRow {
   last_clear_reply_at: Date | null;
   replies_count: number;
   reminders_sent: number;
+  last_reminder_at: Date | null;
   clarification_sent: boolean;
   final_status: GuestOutcome["status"] | null;
   final_seats: number | null;
@@ -177,6 +178,7 @@ export async function createRun(
       last_clear_reply_at: null,
       replies_count: 0,
       reminders_sent: 0,
+      last_reminder_at: null,
       clarification_sent: false,
       final_status: null,
       final_seats: null,
@@ -305,9 +307,13 @@ export async function incrementReminder(
   runId: string,
   guestId: string,
   seq: number,
+  at: Date,
 ): Promise<void> {
   const g = mutate(runId, guestId);
-  if (g && g.reminders_sent < seq) g.reminders_sent = seq;
+  if (g && g.reminders_sent < seq) {
+    g.reminders_sent = seq;
+    g.last_reminder_at = at;
+  }
 }
 
 export async function markClarificationSent(

@@ -51,6 +51,28 @@ export function istFull(value: Date | string | number | null | undefined): strin
   return d ? fullFormatter.format(d) : "--";
 }
 
+const dateKeyFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: IST_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** "2026-12-01" in IST. Used to decide whether two moments are the same day. */
+export function istDateKey(value: Date | string | number): string {
+  const d = asDate(value);
+  return d ? dateKeyFormatter.format(d) : "";
+}
+
+/** True when both moments fall on the same calendar day in IST. */
+export function sameIstDay(
+  a: Date | string | number,
+  b: Date | string | number,
+): boolean {
+  const ka = istDateKey(a);
+  return ka !== "" && ka === istDateKey(b);
+}
+
 /** "4m 12s", or "closed" once the deadline has passed. */
 export function countdown(target: Date | string | number, from: Date = new Date()): string {
   const d = asDate(target);

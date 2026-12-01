@@ -75,7 +75,20 @@ export function computeDueWork(
       // Only the next reminder in the sequence, so a run of missed ticks does
       // not fire both reminders into the guest's inbox at the same moment.
       const seq = g.reminders_sent + 1;
-      const dueAt = reminderDueAt(timers, seq);
+      let dueAt = reminderDueAt(timers, seq);
+
+      // The gap in the spreadsheet is the gap the guest should experience.
+      // Counting purely from the invitation would bunch the second reminder
+      // up behind a first one that went out late - a missed tick, a slow
+      // send, a Gmail hiccup - and the guest would get two notes minutes
+      // apart. So the clock for each reminder starts at the one before it.
+      if (g.last_reminder_at) {
+        const spacedFromLast = new Date(
+          g.last_reminder_at.getTime() + timers.reminder_gap_minutes * 60_000,
+        );
+        if (spacedFromLast.getTime() > dueAt.getTime()) dueAt = spacedFromLast;
+      }
+
       if (now.getTime() < dueAt.getTime()) continue;
       if (dueAt.getTime() >= closesAt.getTime()) continue;
 

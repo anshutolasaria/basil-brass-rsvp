@@ -54,3 +54,46 @@ function sortedForReport(dietary: DietaryNeed[]): DietaryNeed[] {
 export function reportSubject(eventId: string): string {
   return `[${eventId}] Final headcount`;
 }
+
+/**
+ * What the host actually receives.
+ *
+ * The specified report above, unchanged, byte for byte - and then, only when
+ * there is something to say, the VIPs who never replied.
+ *
+ * They already appear in the list as NO_REPLY with zero seats, and each one
+ * has had its own escalation email. But the headcount is the thing the host
+ * acts on, and a VIP silently absent from it is exactly the kind of omission
+ * that turns into "nobody told me" on the night. So it is restated here,
+ * next to the number it affects, with the decision named as theirs.
+ *
+ * When every VIP has answered, this returns the specified report and nothing
+ * else.
+ */
+export function renderReportEmailBody(tally: FinalTally): string {
+  const report = renderReport(tally);
+  if (tally.silentVips.length === 0) return report;
+
+  const rule = "-".repeat(58);
+  const n = tally.silentVips.length;
+
+  return [
+    report,
+    "",
+    rule,
+    n === 1
+      ? "NEEDS YOUR ATTENTION: 1 VIP has not replied"
+      : `NEEDS YOUR ATTENTION: ${n} VIPs have not replied`,
+    rule,
+    "",
+    ...tally.silentVips.map(
+      (vip) => `  ${vip.guest_id} | ${vip.name} | ${vip.email}`,
+    ),
+    "",
+    n === 1
+      ? "This VIP is NOT counted in the headcount above."
+      : "These VIPs are NOT counted in the headcount above.",
+    "They were invited and reminded, and did not reply. Whether to hold a",
+    "seat anyway is your call, and the agent will send them nothing further.",
+  ].join("\n");
+}

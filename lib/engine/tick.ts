@@ -57,6 +57,7 @@ function toEventContext(run: repo.RunRecord): EventContext {
     event_name: run.event_name,
     host_email: run.host_email,
     venue_capacity: run.venue_capacity,
+    invites_started_at: run.invites_started_at,
     window_closes_at: run.window_closes_at,
   };
 }
@@ -397,7 +398,7 @@ async function queueDueEmails(
       in_reply_to: guest.invite_message_id,
     });
     if (queued) {
-      await repo.incrementReminder(run.run_id, guest.guest_id, reminder.seq);
+      await repo.incrementReminder(run.run_id, guest.guest_id, reminder.seq, now);
       result.reminders_queued += 1;
     }
   }

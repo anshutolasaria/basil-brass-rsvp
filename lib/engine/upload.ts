@@ -60,6 +60,7 @@ export async function handleUpload(
         parsed.event?.event_id || null,
         parsed.errors,
         file.name,
+        { dashboardUrl: baseUrl.replace(/\/$/, "") },
       );
       try {
         await deps.mailer.send({
@@ -107,6 +108,7 @@ export async function handleUpload(
     event_name: run.event_name,
     host_email: run.host_email,
     venue_capacity: run.venue_capacity,
+    invites_started_at: run.invites_started_at,
     window_closes_at: run.window_closes_at,
   };
 

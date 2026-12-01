@@ -232,22 +232,30 @@ describe("the whole event lifecycle", () => {
     );
     expect(toHost[0].text).toContain("Reminders sent: 2");
 
-    expect(toHost[1].text).toBe(
-      [
-        "G001 | ATTENDING | 2",
-        "G002 | ATTENDING | 1",
-        "G003 | NO_REPLY | 0",
-        "G004 | DECLINED | 0",
-        "G005 | WAITLISTED | 0",
-        "G006 | DECLINED | 0",
-        "G007 | ATTENDING | 1",
-        "",
-        "Total headcount: 4",
-        "",
-        "Dietary requirements:",
-        "Vegetarian: 2",
-      ].join("\n"),
+    // The specified report, unchanged, and then the VIP the host must decide
+    // about - G003 was invited, reminded twice and never answered.
+    const reportLines = [
+      "G001 | ATTENDING | 2",
+      "G002 | ATTENDING | 1",
+      "G003 | NO_REPLY | 0",
+      "G004 | DECLINED | 0",
+      "G005 | WAITLISTED | 0",
+      "G006 | DECLINED | 0",
+      "G007 | ATTENDING | 1",
+      "",
+      "Total headcount: 4",
+      "",
+      "Dietary requirements:",
+      "Vegetarian: 2",
+    ];
+    expect(toHost[1].text.split("\n").slice(0, reportLines.length)).toEqual(
+      reportLines,
     );
+    expect(toHost[1].text).toContain(
+      "NEEDS YOUR ATTENTION: 1 VIP has not replied",
+    );
+    expect(toHost[1].text).toContain("G003 | Priya Nair | priya@guest.test");
+    expect(toHost[1].text).toContain("NOT counted in the headcount above");
 
     // ------------------------------------------------- nothing after close ---
     const afterClose = sent.length;
@@ -530,7 +538,8 @@ describe("a rejected upload", () => {
     expect(sent[0].subject).toBe(
       "[EV-BAD] Upload error – guest list not processed",
     );
-    expect(sent[0].text).toMatch(/no invitations were sent/i);
+    expect(sent[0].text).toMatch(/no invitations have been sent/i);
+    expect(sent[0].text).toMatch(/only once a corrected file has been/i);
     expect(await memory.listRuns()).toHaveLength(0);
   });
 

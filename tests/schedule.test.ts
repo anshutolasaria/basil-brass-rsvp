@@ -35,6 +35,7 @@ function guest(overrides: Partial<GuestState> = {}): GuestState {
     first_reply_at: null,
     replies_count: 0,
     reminders_sent: 0,
+    last_reminder_at: null,
     clarification_sent: false,
     final_status: null,
     final_seats: null,
@@ -57,6 +58,33 @@ describe("reminders", () => {
   it("sends reminder 2 at start + 2x gap", () => {
     const due = computeDueWork([guest({ reminders_sent: 1 })], timers(), at(20));
     expect(due.reminders.map((r) => r.seq)).toEqual([2]);
+  });
+
+  it("waits a full gap after reminder 1 actually went out", () => {
+    // Reminder 1 was due at minute 10 but did not go out until minute 18 - a
+    // missed tick, a slow send. Counting reminder 2 from the invitation would
+    // fire it at minute 20, two minutes later, which is not the gap the host
+    // asked for. It must wait until minute 28.
+    const late = guest({ reminders_sent: 1, last_reminder_at: at(18) });
+    expect(computeDueWork([late], timers(), at(20)).reminders).toEqual([]);
+    expect(computeDueWork([late], timers(), at(27)).reminders).toEqual([]);
+    expect(
+      computeDueWork([late], timers(), at(28)).reminders.map((r) => r.seq),
+    ).toEqual([2]);
+  });
+
+  it("does not delay reminder 2 when reminder 1 was on time", () => {
+    const onTime = guest({ reminders_sent: 1, last_reminder_at: at(10) });
+    expect(
+      computeDueWork([onTime], timers(), at(20)).reminders.map((r) => r.seq),
+    ).toEqual([2]);
+  });
+
+  it("still refuses a reminder pushed past the close by that spacing", () => {
+    // Reminder 1 went out at minute 40 of a 45 minute window, so a full gap
+    // later is minute 50 - after the close. Nothing is sent.
+    const late = guest({ reminders_sent: 1, last_reminder_at: at(40) });
+    expect(computeDueWork([late], timers(), at(44)).reminders).toEqual([]);
   });
 
   it("never sends a third reminder", () => {

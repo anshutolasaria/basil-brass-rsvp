@@ -17,7 +17,8 @@ import {
 import type { RunStatusView } from "@/lib/engine/status";
 import { countdown, istFull, istTime } from "@/lib/time";
 
-const POLL_MS = 15_000;
+/** How often the open page asks the server what has changed. */
+const POLL_MS = 5_000;
 
 const STATUS_PILL: Record<string, { label: string; cls: string }> = {
   SENDING_INVITES: { label: "Sending invites", cls: "status-pill--sending" },
@@ -104,12 +105,17 @@ export default function Dashboard({ runId }: { runId: string }) {
     const poll = async (mayTick: boolean) => {
       if (cancelled) return;
       const fresh = await load();
-      if (!cancelled && mayTick && fresh?.tick_due) await tick(false);
+      // Ask the server to look at the mailbox whenever its last look is stale.
+      // That is what makes a reply appear on the page by itself, a few seconds
+      // after the guest sent it, with nobody pressing anything.
+      if (!cancelled && mayTick && fresh?.tick_due && !fresh.closed) {
+        await tick(false);
+      }
     };
 
     // The first poll is deferred by a turn of the event loop, so the effect
     // body itself never updates state synchronously.
-    const first = setTimeout(() => void poll(false), 0);
+    const first = setTimeout(() => void poll(true), 0);
     const id = setInterval(() => void poll(true), POLL_MS);
 
     return () => {
@@ -453,7 +459,7 @@ export default function Dashboard({ runId }: { runId: string }) {
       </div>
 
       <p className="small muted" style={{ textAlign: "center" }}>
-        This page refreshes every 15 seconds. Final headcount is sent to the
+        This page updates itself every few seconds. Final headcount is sent to the
         host only &mdash; the caterer is never contacted. &middot;{" "}
         <Link href="/">Upload another list</Link>
       </p>

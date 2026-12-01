@@ -24,6 +24,7 @@ function guest(
     first_reply_at: null,
     replies_count: 0,
     reminders_sent: 0,
+    last_reminder_at: null,
     clarification_sent: false,
     final_status: null,
     final_seats: null,

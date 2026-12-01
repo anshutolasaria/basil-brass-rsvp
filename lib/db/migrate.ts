@@ -72,6 +72,10 @@ async function runMigrations(sql: Sql): Promise<void> {
 
   await sql`create index if not exists guests_email_idx on guests (email_lc)`;
 
+  // Added after the first deployment: reminder 2 is spaced from when reminder
+  // 1 actually went out, not from the invitation.
+  await sql`alter table guests add column if not exists last_reminder_at timestamptz`;
+
   await sql`
     create table if not exists emails (
       id          bigserial primary key,

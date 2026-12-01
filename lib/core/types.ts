@@ -94,6 +94,8 @@ export interface GuestState extends GuestRow {
   first_reply_at: Date | null;
   replies_count: number;
   reminders_sent: number;
+  /** When the most recent reminder was actually queued for sending. */
+  last_reminder_at: Date | null;
   clarification_sent: boolean;
   final_status: FinalStatus | null;
   final_seats: number | null;

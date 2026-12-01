@@ -234,6 +234,7 @@ interface GuestDbRow {
   last_clear_reply_at: Date | null;
   replies_count: number;
   reminders_sent: number;
+  last_reminder_at: Date | null;
   clarification_sent: boolean;
   clarification_sent_at: Date | null;
   invite_message_id: string | null;
@@ -259,6 +260,7 @@ function toGuestState(row: GuestDbRow): GuestState & { invite_message_id: string
     last_clear_reply_at: row.last_clear_reply_at,
     replies_count: Number(row.replies_count ?? 0),
     reminders_sent: Number(row.reminders_sent ?? 0),
+    last_reminder_at: row.last_reminder_at,
     clarification_sent: row.clarification_sent,
     final_status: row.final_status,
     final_seats: row.final_seats === null ? null : Number(row.final_seats),
@@ -354,10 +356,11 @@ export async function incrementReminder(
   runId: string,
   guestId: string,
   seq: number,
+  at: Date,
 ): Promise<void> {
   const sql = await db();
   await sql`
-    update guests set reminders_sent = ${seq}
+    update guests set reminders_sent = ${seq}, last_reminder_at = ${at}
     where run_id = ${runId} and guest_id = ${guestId} and reminders_sent < ${seq}
   `;
 }

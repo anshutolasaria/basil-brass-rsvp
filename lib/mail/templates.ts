@@ -1,17 +1,34 @@
-import { renderReport, reportSubject } from "../core/report";
+import { renderReportEmailBody, reportSubject } from "../core/report";
 import type { FinalTally, GuestOutcome } from "../core/seating";
 import type { ValidationError } from "../core/types";
-import { istFull } from "../time";
+import { istFull, istTime, sameIstDay } from "../time";
 
 /**
  * Every outbound email, as plain text. Pure functions: subject in, body out,
  * nothing sent. The sender module does the sending.
  *
- * Rule that holds for all of them: the subject always starts with the event ID
- * in square brackets, so a reply can be matched back to its event.
+ * The voice is the agency's: hospitality rather than process. A guest who
+ * reads one of these should feel invited, not surveyed - and an invited guest
+ * is far more likely to reply, which is the whole point of the system.
+ *
+ * Three rules hold for all of them:
+ *
+ *  - The subject always starts with the event ID in square brackets, so a
+ *    reply can be matched back to its event.
+ *  - Lines are wrapped at about 72 characters, because these are read in
+ *    plain-text clients and on phones.
+ *  - Nothing is asserted about the event beyond what the spreadsheet said.
  */
 
 export const DISPLAY_NAME = "Basil & Brass Events";
+
+/**
+ * Named in the emails so guests reach for words the parser already knows. It
+ * normalises far more than this, but a prompt costs nothing and turns "I don't
+ * do dairy" into "lactose intolerant" at the source.
+ */
+export const DIETARY_EXAMPLES =
+  "vegetarian, vegan, Jain, eggetarian, gluten-free, lactose intolerant, a nut allergy, halal or kosher";
 
 export interface EmailContent {
   subject: string;
@@ -23,6 +40,8 @@ export interface EventContext {
   event_name: string;
   host_email: string;
   venue_capacity: number;
+  /** When the invitations went out. Only used to phrase the deadline. */
+  invites_started_at: Date;
   window_closes_at: Date;
 }
 
@@ -44,7 +63,40 @@ function firstName(name: string): string {
 }
 
 function signature(): string {
-  return ["Warm regards,", "Basil & Brass Events"].join("\n");
+  return ["With warm regards,", "Basil & Brass Events"].join("\n");
+}
+
+/**
+ * The event's name, set on its own indented line.
+ *
+ * It is never dropped into a sentence. "Welcome you to Annual Client Dinner"
+ * wants a "the" that cannot be added safely - the name might already begin
+ * with an article, or be a possessive, and the agent has no business editing
+ * what the host typed. Standing on its own line it reads correctly whatever
+ * the name is, and it stands out while doing so.
+ */
+function eventLine(event: EventContext): string[] {
+  return ["", `  ${event.event_name}`, ""];
+}
+
+/**
+ * How the deadline is described to a guest.
+ *
+ * The RSVP window is minutes or a couple of hours long, so it almost always
+ * closes on the day the invitations go out - and "today at 11:00" reads as the
+ * urgent thing it is, where a bare date does not. The full date is used when
+ * the window really does cross midnight, so the phrasing is never wrong.
+ *
+ * Nothing else about the event is ever asserted. The only facts the agent has
+ * are the ones in the uploaded sheet: the event's name, the capacity of the
+ * room, and the deadline. It does not know the event's date, its time of day,
+ * the venue, the dress code or the menu - so it says nothing about any of
+ * them, and `tests/text.test.ts` holds it to that.
+ */
+function deadlinePhrase(event: EventContext): string {
+  return sameIstDay(event.invites_started_at, event.window_closes_at)
+    ? `today at ${istTime(event.window_closes_at)} (IST)`
+    : `${istFull(event.window_closes_at)} (IST)`;
 }
 
 /** 1. The invitation. Exactly one per guest, sent right after a valid upload. */
@@ -52,23 +104,29 @@ export function inviteEmail(
   event: EventContext,
   guest: GuestContext,
 ): EmailContent {
-  const closes = istFull(event.window_closes_at);
   return {
     subject: `${tag(event.event_id)} You're invited: ${event.event_name} – please RSVP`,
     body: [
-      `Hello ${firstName(guest.name)},`,
+      `Dear ${firstName(guest.name)},`,
       "",
-      `You're invited to ${event.event_name}.`,
+      "It would be our pleasure to welcome you to:",
+      ...eventLine(event),
+      "So that we can confirm the numbers and look after everyone properly,",
+      "may we ask three things:",
       "",
-      "Could you reply to this email, in your own words, and let us know:",
+      "  1. Will you be joining us?",
+      "  2. Will anyone be accompanying you, and if so how many?",
+      "  3. Does anyone in your party have a dietary requirement?",
+      "     For example vegetarian, vegan, Jain, eggetarian, gluten-free,",
+      "     lactose intolerant, a nut allergy, halal or kosher - or none",
+      "     at all.",
       "",
-      "  1. Are you able to join us?",
-      "  2. Are you bringing anyone with you, and if so how many?",
-      "  3. Do you or your guests have any dietary requirements?",
+      "A short reply in your own words is all we need. There is no form to",
+      "fill in and no link to follow: simply reply to this email, and we",
+      "will read what you have written.",
       "",
-      `Please reply by ${closes} (IST) so we can confirm the final headcount.`,
-      "",
-      "Just hit reply and write normally - there is no form to fill in.",
+      `We are confirming the final numbers ${deadlinePhrase(event)}, so we`,
+      "would be grateful to hear from you before then. Even one line helps.",
       "",
       signature(),
     ].join("\n"),
@@ -81,25 +139,35 @@ export function reminderEmail(
   guest: GuestContext,
   seq: number,
 ): EmailContent {
-  const closes = istFull(event.window_closes_at);
-  const nudge =
+  const opening =
     seq >= 2
-      ? "This is the last reminder we'll send."
-      : "We haven't heard back from you yet.";
+      ? [
+          "We have written to you twice already and we don't want to crowd",
+          "your inbox, so this is the last time we will ask.",
+        ]
+      : [
+          "We wrote to you a little while ago and haven't yet heard back, so",
+          "we thought we would gently ask again.",
+        ];
+
   return {
     subject: `${tag(event.event_id)} Reminder: please RSVP for ${event.event_name}`,
     body: [
-      `Hello ${firstName(guest.name)},`,
+      `Dear ${firstName(guest.name)},`,
       "",
-      `${nudge} Are you able to join us for ${event.event_name}?`,
+      ...opening,
       "",
-      "A one-line reply is plenty. Please let us know:",
+      "Will you be joining us?",
+      ...eventLine(event),
+      "  1. Are you able to come?",
+      "  2. Is anyone accompanying you, and how many?",
+      "  3. Any dietary requirements - vegetarian, vegan, Jain, eggetarian,",
+      "     gluten-free, lactose intolerant, a nut allergy, halal or",
+      "     kosher, or none?",
       "",
-      "  1. Are you coming?",
-      "  2. Is anyone coming with you?",
-      "  3. Any dietary requirements?",
+      "A single line in reply is more than enough.",
       "",
-      `RSVPs close at ${closes} (IST).`,
+      `We close the list ${deadlinePhrase(event)}.`,
       "",
       signature(),
     ].join("\n"),
@@ -111,20 +179,27 @@ export function clarifyEmail(
   event: EventContext,
   guest: GuestContext,
 ): EmailContent {
-  const closes = istFull(event.window_closes_at);
   return {
     subject: `${tag(event.event_id)} Quick check: are you joining us?`,
     body: [
-      `Hello ${firstName(guest.name)},`,
+      `Dear ${firstName(guest.name)},`,
       "",
-      "Thank you for getting back to us. We weren't quite sure whether that was a yes or a no.",
+      "Thank you for coming back to us. We would rather ask than assume,",
+      "and we weren't quite certain from your note whether that was a yes",
+      "or a no.",
       "",
-      `Could you confirm in one line whether you'll be joining us for ${event.event_name}?`,
+      "Could you confirm, in a line, whether you will be joining us?",
+      ...eventLine(event),
+      "  - If you are coming: how many of you will there be in total, and",
+      "    does anyone have a dietary requirement? Vegetarian, vegan, Jain,",
+      "    eggetarian, gluten-free, lactose intolerant, a nut allergy,",
+      "    halal or kosher.",
+      '  - If you are not: a simple "no" is perfectly fine. We will take',
+      "    you off the list and send you nothing further.",
       "",
-      "  - If yes, please tell us how many people are coming in total and any dietary requirements.",
-      "  - If no, just reply \"no\" and we'll take you off the list.",
-      "",
-      `We need to confirm numbers by ${closes} (IST). If we don't hear back by then we'll assume you're unable to join us.`,
+      `We confirm the numbers ${deadlinePhrase(event)}. If we haven't heard`,
+      "from you by then, we will assume with regret that you are unable to",
+      "join us.",
       "",
       signature(),
     ].join("\n"),
@@ -139,15 +214,20 @@ export function waitlistEmail(
   return {
     subject: `${tag(event.event_id)} You're on the waitlist for ${event.event_name}`,
     body: [
-      `Hello ${firstName(guest.name)},`,
+      `Dear ${firstName(guest.name)},`,
       "",
-      `Thank you for accepting the invitation to ${event.event_name}.`,
+      "Thank you for accepting our invitation, and for replying so",
+      "promptly.",
+      ...eventLine(event),
+      `We are sorry to say that the room has reached its capacity of ${event.venue_capacity}`,
+      "guests, and we have not been able to confirm a place for you.",
       "",
-      `${event.event_name} has now reached its capacity of ${event.venue_capacity}, so we are not able to confirm a seat for you.`,
+      "To be clear: you do not have a confirmed seat. You are on the",
+      "waitlist, and we will write to you the moment a place becomes",
+      "available.",
       "",
-      "You do not have a confirmed seat. You are on the waitlist, and we will be in touch if a place becomes available.",
-      "",
-      "We're sorry for the disappointment, and thank you for letting us know so promptly.",
+      "We are genuinely sorry for the disappointment, and grateful that you",
+      "replied as quickly as you did.",
       "",
       signature(),
     ].join("\n"),
@@ -172,15 +252,18 @@ export function escalationEmail(
       "",
       "This VIP has not replied. They are NOT counted in the headcount. This is your call.",
       "",
+      "If you would like to hold a seat for them, you will need to do that",
+      "yourself - the agent will send them nothing further for this event.",
+      "",
       signature(),
     ].join("\n"),
   };
 }
 
 /**
- * 6. The final headcount. The body is exactly what `renderReport` produces -
- * no greeting, no footer, nothing wrapped around it - because the format is
- * specified character for character.
+ * 6. The final headcount. The body opens with the report exactly as specified
+ * - no greeting and nothing wrapped around it - and, only when there is one,
+ * ends with the unconfirmed VIPs the host has to decide about.
  */
 export function finalReportEmail(
   event: EventContext,
@@ -188,39 +271,66 @@ export function finalReportEmail(
 ): EmailContent {
   return {
     subject: reportSubject(event.event_id),
-    body: renderReport(tally),
+    body: renderReportEmailBody(tally),
   };
 }
 
-/** 7. The upload-error summary, sent to the host when a file is rejected. */
+/**
+ * 7. The upload-error email.
+ *
+ * This is not a stack trace posted to the host. It is a request for a
+ * correction: here is what we could not read, here is the row it is on, and
+ * nothing will be sent to anybody until a corrected file arrives.
+ */
 export function uploadErrorEmail(
   eventId: string | null,
   errors: ValidationError[],
   fileName: string,
+  options: { dashboardUrl?: string } = {},
 ): EmailContent {
   const prefix = eventId ? tag(eventId) : "[Basil & Brass]";
-  const lines = errors.map((e) => {
+  const count = errors.length;
+
+  const lines = errors.flatMap((e, index) => {
     const where = [
       e.sheet ? `${e.sheet} sheet` : null,
       e.row !== null && e.row !== undefined ? `row ${e.row}` : null,
-      e.guest_id ? `(${e.guest_id})` : null,
+      e.guest_id ? `guest ${e.guest_id}` : null,
     ]
       .filter(Boolean)
       .join(", ");
-    return where ? `  - ${where}: ${e.message}` : `  - ${e.message}`;
+    return where
+      ? [`  ${index + 1}. ${where}`, `     ${e.message}`]
+      : [`  ${index + 1}. ${e.message}`];
   });
 
   return {
     subject: `${prefix} Upload error – guest list not processed`,
     body: [
-      "Your guest list could not be processed, so no invitations were sent.",
+      "Dear host,",
       "",
-      `File: ${fileName}`,
-      `Problems found: ${errors.length}`,
+      `We have received your guest list (${fileName}), but we were not able`,
+      "to read it, so we have held it rather than acting on it.",
+      "",
+      "No invitations have been sent. Not one guest has been contacted.",
+      "",
+      count === 1
+        ? "There is one thing we need you to clarify:"
+        : `There are ${count} things we need you to clarify:`,
       "",
       ...lines,
       "",
-      "Please correct the file and upload it again. No guest has been contacted.",
+      "Could you correct these in the spreadsheet and upload it again?",
+      "",
+      "We will send the invitations only once a corrected file has been",
+      "uploaded and has passed every check. We would rather wait than write",
+      "to the wrong person, or miss somebody out.",
+      "",
+      ...(options.dashboardUrl
+        ? ["You can upload the corrected file here:", options.dashboardUrl, ""]
+        : []),
+      "If any of the above is unclear, reply to this email and tell us what",
+      "the row was meant to say, and we will take it from there.",
       "",
       signature(),
     ].join("\n"),

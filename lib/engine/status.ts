@@ -129,8 +129,16 @@ export interface RunStatusView {
   };
 }
 
-/** How long the dashboard waits before asking the server to tick again. */
-const TICK_DUE_MS = 60_000;
+/**
+ * How stale the last tick must be before an open dashboard asks for another.
+ *
+ * Short on purpose. While somebody is watching the page, a reply that has
+ * landed in the mailbox should show up within seconds - waiting a minute to
+ * look makes the agent feel broken even though it is only being polite. The
+ * external scheduler still carries the load when nobody is watching, and the
+ * tick is idempotent, so an extra one costs a mailbox check and nothing else.
+ */
+const TICK_DUE_MS = 8_000;
 
 function noteFor(g: repo.GuestStateRow, status: DisplayStatus): string {
   const bits: string[] = [];

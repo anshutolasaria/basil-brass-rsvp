@@ -179,7 +179,7 @@ text, from the display name **Basil & Brass Events**. Timers count from
 | # | Email | Subject | When |
 |---|---|---|---|
 | 1 | Invitation | `[EV-01] You're invited: Annual Client Dinner – please RSVP` | Once per guest, immediately after a valid upload |
-| 2 | Reminder | `[EV-01] Reminder: please RSVP for Annual Client Dinner` | At `start + gap` and `start + 2×gap`, to guests who have said nothing. Never more than two, never at or after the close |
+| 2 | Reminder | `[EV-01] Reminder: please RSVP for Annual Client Dinner` | At `start + gap`, then a further full `gap` after the first one actually went out. To guests who have said nothing; never more than two, never at or after the close |
 | 3 | Clarification | `[EV-01] Quick check: are you joining us?` | Exactly once, at the next tick after an unclear reply |
 | 4 | Waitlist | `[EV-01] You're on the waitlist for Annual Client Dinner` | At the close, to an acceptance that did not fit |
 | 5 | Escalation | `[EV-01] ESCALATION [G004]` | At the close, one per VIP who never replied, to the host, **before** the report |
@@ -278,6 +278,27 @@ One line per guest in the original roster order. `ATTENDING` seats are
 `ATTENDING` seats and is never more than the capacity. Dietary counts cover
 seated people only, sorted by count descending then by name; with none, the
 section reads `None`.
+
+When a VIP never replied, the email carries one more section below that block,
+after a rule:
+
+```
+----------------------------------------------------------
+NEEDS YOUR ATTENTION: 1 VIP has not replied
+----------------------------------------------------------
+
+  G004 | Rohit Deshpande | rohit@example.com
+
+This VIP is NOT counted in the headcount above.
+They were invited and reminded, and did not reply. Whether to hold a
+seat anyway is your call, and the agent will send them nothing further.
+```
+
+They are already in the list as `NO_REPLY | 0`, and each has had its own
+escalation email - but the headcount is the thing the host acts on, and a VIP
+silently absent from it is exactly the omission that becomes "nobody told me"
+on the night. When every VIP has answered, the body is the specified report and
+nothing else.
 
 The same text is shown on the dashboard with a Copy button, and served verbatim
 from `GET /api/events/{run_id}/report`.
@@ -543,6 +564,21 @@ sees:
   instead of replying will not be matched; the dashboard shows the message with
   `ignored_no_event_tag` so it is visible rather than lost.
 - **Timers count from the invitation**, not from the upload or from the file.
+- **The second reminder is a full gap after the first one was sent**, not
+  simply twice the gap after the invitation. If the first reminder went out
+  late - a missed tick, a slow send - counting from the invitation would bunch
+  the two together minutes apart, which is not the spacing the host asked for.
+- **The emails assert nothing the spreadsheet did not say.** The agent knows
+  the event's name, the room's capacity and the deadline. It does not know the
+  date, the time of day, the venue, the dress code or the menu, so it never
+  mentions them. The event's name is always set on its own line rather than
+  dropped into a sentence, because "welcome you to Annual Client Dinner" wants
+  an article that cannot be added safely to an arbitrary name.
+- **The deadline is phrased as "today at 11:00 (IST)"** when the window closes
+  on the day the invitations went out, which it almost always does. A full date
+  is used only when the window really crosses midnight.
+- **An unconfirmed VIP is restated at the foot of the headcount email**, after
+  the specified report block, which is left byte for byte as specified.
 - **The report goes to `host_email`.** Never to a caterer — there is no caterer
   anywhere in this application.
 - **Each upload is a new run.** Re-uploading `EV-01` starts a separate run with
