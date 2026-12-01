@@ -211,12 +211,15 @@ async function processInbox(
   }
 
   result.messages_scanned = messages.length;
-  const ownAddress = (process.env.GMAIL_USER ?? "").toLowerCase().trim();
 
   for (const message of messages) {
     if (!message.messageId) continue;
     if (await repo.isMessageSeen(message.messageId)) continue;
-    if (ownAddress && message.fromAddress === ownAddress) continue;
+    // Our own copy of something we sent, which lands in the inbox whenever a
+    // guest address is also the mailbox we send from. Matched by Message-ID,
+    // never by the From address: a guest may legitimately be on that mailbox,
+    // and discarding by address would drop their replies in silence.
+    if (await repo.wasSentByUs(message.messageId)) continue;
 
     await applyInboundMessage(deps, matchRuns, message, result);
   }

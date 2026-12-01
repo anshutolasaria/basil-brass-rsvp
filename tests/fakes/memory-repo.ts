@@ -452,6 +452,10 @@ export async function isMessageSeen(messageId: string): Promise<boolean> {
   return inbound.has(messageId);
 }
 
+export async function wasSentByUs(messageId: string): Promise<boolean> {
+  return emails.some((e) => e.message_id === messageId);
+}
+
 export async function recordInbound(
   record: Omit<InboundRecord, "created_at">,
 ): Promise<boolean> {

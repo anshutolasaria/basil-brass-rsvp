@@ -509,6 +509,23 @@ export async function isMessageSeen(messageId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/**
+ * Did this agent send this message?
+ *
+ * Every send records the Message-ID the server gave it, so our own copies can
+ * be recognised exactly. Recognising them by the From address instead looks
+ * equivalent and is not: a guest list may legitimately contain the mailbox
+ * the agent sends from - a host who is also attending, or a demo run - and
+ * matching on the address silently discards that guest's replies forever.
+ */
+export async function wasSentByUs(messageId: string): Promise<boolean> {
+  const sql = await db();
+  const rows = await sql`
+    select 1 from emails where message_id = ${messageId} limit 1
+  `;
+  return rows.length > 0;
+}
+
 export async function recordInbound(
   record: Omit<InboundRecord, "created_at">,
 ): Promise<boolean> {

@@ -446,6 +446,73 @@ describe("messages that are not guest replies", () => {
     expect(neha?.replies[0]?.outcome).toBe("ignored_no_event_tag");
   });
 
+  it("reads a reply from a guest who is on the agent's own mailbox", async () => {
+    // A host who is also attending, or a demo run, puts the sending mailbox
+    // on the guest list. Discarding inbound mail by From address would drop
+    // that guest's replies forever and never say why.
+    process.env.GMAIL_USER = "events@basilbrass.test";
+    setClock(0);
+    const roster: GuestSpec[] = [
+      ["G001", "Neha Joshi", "neha@guest.test", "No"],
+      ["G002", "The Organiser", "events@basilbrass.test", "No"],
+    ];
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(roster, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    reply("events@basilbrass.test", "Yes, count me in - just me", 1);
+    setClock(2);
+    expect((await runTick(deps)).replies_applied).toBe(1);
+
+    const status = await buildRunStatus(result.run_id, now);
+    expect(status?.guests.find((g) => g.guest_id === "G002")?.status).toBe(
+      "ATTENDING",
+    );
+  });
+
+  it("ignores the copy of an email the agent itself sent", async () => {
+    process.env.GMAIL_USER = "events@basilbrass.test";
+    setClock(0);
+    // The guest IS the sending mailbox, so our own copy of the invitation
+    // matches a guest by address and carries the event tag. Only the
+    // Message-ID distinguishes it from a real reply.
+    const roster: GuestSpec[] = [
+      ["G001", "Neha Joshi", "neha@guest.test", "No"],
+      ["G002", "The Organiser", "events@basilbrass.test", "No"],
+    ];
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(roster, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    // An invitation we sent, appearing in the inbox with the Message-ID the
+    // server gave it. It must not be read back as a guest reply.
+    const sentId = memory.allEmails().find((e) => e.kind === "invite")?.message_id;
+    expect(sentId).toBeTruthy();
+    mailbox.push({
+      messageId: sentId as string,
+      fromAddress: "events@basilbrass.test",
+      fromName: "Basil & Brass Events",
+      subject: "[EV-TEST] You're invited",
+      receivedAt: new Date(START.getTime() + minute),
+      text: "Will you be joining us? Yes, I'll be there",
+      headers: {},
+    });
+
+    setClock(2);
+    expect((await runTick(deps)).replies_applied).toBe(0);
+
+    const status = await buildRunStatus(result.run_id, now);
+    expect(status?.guests.find((g) => g.guest_id === "G002")?.status).toBe(
+      "AWAITING",
+    );
+  });
+
   it("ignores an out-of-office auto-reply", async () => {
     setClock(0);
     const result = await handleUpload(
