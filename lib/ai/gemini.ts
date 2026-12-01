@@ -19,9 +19,31 @@ import type { ParsedReply } from "../core/types";
  *     the agent keeps running when Gemini does not.
  */
 
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-3.8-flash";
+
+/**
+ * Models are retired without warning - a key issued today is refused for
+ * `gemini-2.5-flash` with a 404 telling you to move on. When that happens the
+ * next name here is tried once, and the one that answered is remembered for
+ * the rest of the process, so a deprecation costs one extra call rather than
+ * taking the AI out of service until someone redeploys.
+ */
+const MODEL_FALLBACKS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"];
+
+let workingModel: string | null = null;
 
 const TIMEOUT_MS = 20_000;
+
+/** True when the failure is "that model does not exist for you". */
+function isModelUnavailable(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("no longer available") ||
+    lower.includes("not found") ||
+    lower.includes("is not supported") ||
+    (lower.includes("404") && lower.includes("model"))
+  );
+}
 
 export interface ParseOutcome {
   parsed: ParsedReply;
@@ -158,27 +180,49 @@ export async function parseReply(
       .filter((line) => line !== null)
       .join("\n");
 
-    const response = await withTimeout(
-      client().models.generateContent({
-        model: geminiModel(),
-        contents: prompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA as never,
-          temperature: 0,
-          maxOutputTokens: 2048,
-        },
-      }),
-      TIMEOUT_MS,
-    );
+    // Try the configured model first, then the known fallbacks, but only when
+    // the failure was specifically "this model is not available to you".
+    const configured = geminiModel();
+    const candidates = [
+      workingModel ?? configured,
+      ...MODEL_FALLBACKS.filter((m) => m !== (workingModel ?? configured)),
+    ];
 
-    const text = (response.text ?? "").trim();
-    if (!text) throw new Error("Gemini returned an empty response");
+    let lastError: Error | null = null;
 
-    const json = JSON.parse(extractJson(text)) as unknown;
-    const parsed = coerceParsedReply(json);
-    return { parsed, parser: "gemini" };
+    for (const model of candidates) {
+      try {
+        const response = await withTimeout(
+          client().models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              systemInstruction: SYSTEM_INSTRUCTION,
+              responseMimeType: "application/json",
+              responseSchema: RESPONSE_SCHEMA as never,
+              temperature: 0,
+              maxOutputTokens: 2048,
+            },
+          }),
+          TIMEOUT_MS,
+        );
+
+        const text = (response.text ?? "").trim();
+        if (!text) throw new Error("Gemini returned an empty response");
+
+        const json = JSON.parse(extractJson(text)) as unknown;
+        const parsed = coerceParsedReply(json);
+        workingModel = model;
+        return { parsed, parser: "gemini" };
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        // Anything other than a missing model (a rate limit, a timeout, a bad
+        // answer) means trying another model would not help.
+        if (!isModelUnavailable(lastError.message)) throw lastError;
+      }
+    }
+
+    throw lastError ?? new Error("No Gemini model was available");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
