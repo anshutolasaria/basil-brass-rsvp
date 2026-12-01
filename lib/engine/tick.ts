@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { computeDueWork, isLateReply } from "../core/schedule";
 import { finalise } from "../core/seating";
-import { isAutoReply, isBounce, subjectHasEventTag } from "../core/text";
+import {
+  failedRecipients,
+  isAutoReply,
+  isBounce,
+  subjectHasEventTag,
+} from "../core/text";
 import type { GuestState, RunTimers } from "../core/types";
 import {
+  bounceAlertEmail,
   clarifyEmail,
   escalationEmail,
   finalReportEmail,
@@ -47,6 +53,7 @@ export interface TickResult {
   messages_scanned: number;
   reminders_queued: number;
   clarifications_queued: number;
+  bounces: number;
   events_closed: string[];
   errors: string[];
 }
@@ -111,7 +118,9 @@ export async function flushEmails(
 
   for (const email of pending) {
     const isGuestEmail =
-      email.guest_id !== HOST_ROW && email.kind !== "escalation";
+      email.guest_id !== HOST_ROW &&
+      email.kind !== "escalation" &&
+      email.kind !== "bounce_alert";
     if (isGuestEmail && suppressed.get(email.run_id)?.has(email.guest_id)) {
       await repo.markEmailSuppressed(
         email.id,
@@ -217,6 +226,15 @@ async function applyInboundMessage(
   message: InboundEmail,
   result: TickResult,
 ): Promise<void> {
+  // A delivery failure comes from mailer-daemon, never from the guest, so it
+  // has to be recognised before the sender is matched against the roster.
+  // Checking it afterwards - as this did - meant every bounce was discarded
+  // as mail from a stranger and no bounce was ever recorded.
+  if (isBounce(message.fromAddress, message.headers, message.subject)) {
+    await handleBounce(deps, matchRuns, message, result);
+    return;
+  }
+
   // Find every recent run this sender is a guest on. `matchRuns` is newest
   // first, so when the same person is on two runs the most recent one wins.
   const candidates: Array<{ run: repo.RunRecord; guest: repo.GuestStateRow }> = [];
@@ -273,24 +291,6 @@ async function applyInboundMessage(
   }
 
   const { run, guest } = tagged;
-
-  if (isBounce(message.fromAddress, message.headers, message.subject)) {
-    await repo.markBounced(run.run_id, guest.guest_id);
-    await repo.recordInbound({
-      message_id: message.messageId,
-      run_id: run.run_id,
-      guest_id: guest.guest_id,
-      from_email: message.fromAddress,
-      subject: message.subject,
-      received_at: message.receivedAt,
-      raw_text: null,
-      parsed: null,
-      parser: null,
-      outcome: "bounce",
-    });
-    await repo.log(run.run_id, guest.guest_id, "bounce", message.subject);
-    return;
-  }
 
   if (isAutoReply(message.headers, message.subject, message.text)) {
     await repo.recordInbound({
@@ -369,6 +369,77 @@ async function applyInboundMessage(
   );
 
   result.replies_applied += 1;
+}
+
+/**
+ * A delivery failure. The guest never saw the invitation, so the host is told
+ * at once rather than discovering a silent NO_REPLY in the final headcount -
+ * a wrong address is something only a person can fix, and only before the
+ * window closes.
+ */
+async function handleBounce(
+  deps: EngineDeps,
+  matchRuns: repo.RunRecord[],
+  message: InboundEmail,
+  result: TickResult,
+): Promise<void> {
+  const addresses = failedRecipients(message.headers, message.text ?? "");
+
+  for (const run of matchRuns) {
+    for (const address of addresses) {
+      const guest = await repo.findGuestByEmail(run.run_id, address);
+      if (!guest) continue;
+
+      await repo.markBounced(run.run_id, guest.guest_id);
+      await repo.recordInbound({
+        message_id: message.messageId,
+        run_id: run.run_id,
+        guest_id: guest.guest_id,
+        from_email: message.fromAddress,
+        subject: message.subject,
+        received_at: message.receivedAt,
+        raw_text: (message.text ?? "").slice(0, 2000),
+        parsed: null,
+        parser: null,
+        outcome: "bounce",
+      });
+
+      const content = bounceAlertEmail(toEventContext(run), guest);
+      await repo.queueEmail({
+        run_id: run.run_id,
+        guest_id: guest.guest_id,
+        kind: "bounce_alert",
+        seq: 1,
+        to_email: run.host_email,
+        subject: content.subject,
+        body: content.body,
+      });
+
+      await repo.log(
+        run.run_id,
+        guest.guest_id,
+        "bounce",
+        `Mail to ${guest.email} could not be delivered. The host has been told.`,
+      );
+      result.bounces += 1;
+      return;
+    }
+  }
+
+  // A bounce we cannot attribute to anybody on a roster. Remember the ID so
+  // it is not looked at again, and keep none of its contents.
+  await repo.recordInbound({
+    message_id: message.messageId,
+    run_id: null,
+    guest_id: null,
+    from_email: null,
+    subject: null,
+    received_at: message.receivedAt,
+    raw_text: null,
+    parsed: null,
+    parser: null,
+    outcome: "bounce_unmatched",
+  });
 }
 
 /** Queue reminders and the single clarifying email for one run. */
@@ -522,6 +593,7 @@ export async function runTick(
     messages_scanned: 0,
     reminders_queued: 0,
     clarifications_queued: 0,
+    bounces: 0,
     events_closed: [],
     errors: [],
   };

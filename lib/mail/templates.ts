@@ -261,6 +261,45 @@ export function escalationEmail(
 }
 
 /**
+ * 5b. A delivery failure, reported to the host while there is still time.
+ *
+ * An address that does not work is not something the agent can fix, and the
+ * guest behind it has not seen the invitation at all. Left to the final
+ * headcount it would read as NO_REPLY, indistinguishable from somebody who
+ * simply ignored it - so it is said plainly, at once, with the address quoted
+ * for checking against the spreadsheet.
+ */
+export function bounceAlertEmail(
+  event: EventContext,
+  guest: GuestContext,
+): EmailContent {
+  return {
+    subject: `${tag(event.event_id)} Undeliverable address [${guest.guest_id}]`,
+    body: [
+      "Dear host,",
+      "",
+      "We could not deliver the invitation to one of your guests. The mail",
+      "server rejected the address, which usually means it is mistyped.",
+      "",
+      `Guest ID: ${guest.guest_id}`,
+      `Name: ${guest.name}`,
+      `Address we used: ${guest.email}`,
+      "",
+      "This guest has not seen the invitation, and we have stopped writing",
+      "to that address so it is not rejected again.",
+      "",
+      "Unless the address is corrected they will appear as NO_REPLY in the",
+      "final headcount, and will not be counted.",
+      "",
+      "If you can reach them another way, or you have the correct address,",
+      `please upload a corrected guest list before ${deadlinePhrase(event)}.`,
+      "",
+      signature(),
+    ].join("\n"),
+  };
+}
+
+/**
  * 6. The final headcount. The body opens with the report exactly as specified
  * - no greeting and nothing wrapped around it - and, only when there is one,
  * ends with the unconfirmed VIPs the host has to decide about.

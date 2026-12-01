@@ -42,6 +42,7 @@ const EMAIL_KIND: Record<string, string> = {
   clarify: "Clarifying email",
   waitlist: "Waitlist notice",
   escalation: "Escalation to host",
+  bounce_alert: "Undeliverable address, host told",
   final_report: "Final headcount to host",
 };
 

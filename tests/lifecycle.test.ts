@@ -453,7 +453,42 @@ describe("messages that are not guest replies", () => {
     );
   });
 
-  it("records a bounce against the guest", async () => {
+  /**
+   * A real bounce comes from mailer-daemon, never from the guest, and names
+   * the failed address in a header or in its own body. An earlier version of
+   * this test sent the bounce *from the guest's address*, which no mail server
+   * does - and that made a bug invisible: the engine matched the sender
+   * against the roster before looking for a bounce, so every genuine bounce
+   * was thrown away as mail from a stranger.
+   */
+  function pushBounce(
+    guestEmail: string,
+    options: { useHeader?: boolean; at?: number } = {},
+  ): void {
+    const { useHeader = true, at: atMinute = 1 } = options;
+    mailbox.push({
+      messageId: `<bounce-${mailbox.length + 1}@mail.googlemail.com>`,
+      fromAddress: "mailer-daemon@googlemail.com",
+      fromName: "Mail Delivery Subsystem",
+      subject: "Delivery Status Notification (Failure)",
+      receivedAt: new Date(START.getTime() + atMinute * minute),
+      text: [
+        "Address not found",
+        "",
+        `Your message wasn't delivered to ${guestEmail} because the address`,
+        "couldn't be found, or is unable to receive mail.",
+        "",
+        "The response was:",
+        "550 5.1.1 The email account that you tried to reach does not exist.",
+      ].join("\n"),
+      headers: {
+        "content-type": "multipart/report; report-type=delivery-status",
+        ...(useHeader ? { "x-failed-recipients": guestEmail } : {}),
+      },
+    });
+  }
+
+  it("records a bounce that names the address in a header", async () => {
     setClock(0);
     const result = await handleUpload(
       deps,
@@ -462,20 +497,103 @@ describe("messages that are not guest replies", () => {
     );
     if (!result.ok) throw new Error("upload failed");
 
-    mailbox.push({
-      messageId: "<bounce-1@mail.test>",
-      fromAddress: "neha@guest.test",
-      fromName: "Mail Delivery Subsystem",
-      subject: "Undeliverable: [EV-TEST] You're invited",
-      receivedAt: new Date(START.getTime() + minute),
-      text: "Address not found",
-      headers: { "content-type": "multipart/report; report-type=delivery-status" },
-    });
-
+    pushBounce("neha@guest.test");
     setClock(2);
-    await runTick(deps);
+    const tick = await runTick(deps);
+    expect(tick.bounces).toBe(1);
+
     const status = await buildRunStatus(result.run_id, now);
     expect(status?.guests.find((g) => g.guest_id === "G001")?.bounced).toBe(true);
+  });
+
+  it("reads the failed address out of the bounce body when there is no header", async () => {
+    setClock(0);
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(ROSTER, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    pushBounce("arjun@guest.test", { useHeader: false });
+    setClock(2);
+    expect((await runTick(deps)).bounces).toBe(1);
+
+    const status = await buildRunStatus(result.run_id, now);
+    expect(status?.guests.find((g) => g.guest_id === "G002")?.bounced).toBe(true);
+  });
+
+  it("tells the host at once, naming the guest and the address", async () => {
+    setClock(0);
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(ROSTER, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    pushBounce("neha@guest.test");
+    setClock(2);
+    await runTick(deps);
+
+    const alert = sent.find((s) => s.subject.includes("Undeliverable address"));
+    expect(alert).toBeDefined();
+    expect(alert?.to).toBe("host@basilbrass.test");
+    expect(alert?.subject).toBe("[EV-TEST] Undeliverable address [G001]");
+    expect(alert?.text).toContain("neha@guest.test");
+    expect(alert?.text).toContain("Guest ID: G001");
+    expect(alert?.text).toMatch(/has not seen the invitation/i);
+  });
+
+  it("stops writing to an address that bounced", async () => {
+    setClock(0);
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(ROSTER, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    pushBounce("neha@guest.test");
+    setClock(2);
+    await runTick(deps);
+    const toNehaAfterBounce = toGuest("G001").length;
+
+    // Both reminder slots pass. A working address would get two more emails.
+    setClock(10);
+    await runTick(deps);
+    setClock(20);
+    await runTick(deps);
+    expect(toGuest("G001")).toHaveLength(toNehaAfterBounce);
+
+    // And a guest whose address works is still reminded as normal.
+    expect(toGuest("G003").map((s) => s.subject)).toContain(
+      "[EV-TEST] Reminder: please RSVP for Annual Client Dinner",
+    );
+
+    // The bounced guest is counted as NO_REPLY, not quietly dropped.
+    setClock(30);
+    await runTick(deps);
+    const status = await buildRunStatus(result.run_id, now);
+    expect(status?.guests.find((g) => g.guest_id === "G001")?.status).toBe("NO_REPLY");
+  });
+
+  it("keeps nothing from a bounce about somebody who is not a guest", async () => {
+    setClock(0);
+    const result = await handleUpload(
+      deps,
+      { buffer: await workbook(ROSTER, EVENT), name: "roster.xlsx" },
+      "https://example.test",
+    );
+    if (!result.ok) throw new Error("upload failed");
+
+    pushBounce("someone.else@elsewhere.test");
+    setClock(2);
+    expect((await runTick(deps)).bounces).toBe(0);
+
+    const status = await buildRunStatus(result.run_id, now);
+    expect(status?.guests.every((g) => !g.bounced)).toBe(true);
+    expect(sent.some((s) => s.subject.includes("Undeliverable"))).toBe(false);
   });
 });
 

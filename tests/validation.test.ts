@@ -151,6 +151,22 @@ describe("files that must be rejected", () => {
     expect(messages(result)).toMatch(/is not a valid email address/i);
   });
 
+  it("holds a well-formed address that is almost certainly a typo", async () => {
+    const result = await parse("bad-email-typo.xlsx");
+    expect(result.ok).toBe(false);
+    expect(result.errors).toHaveLength(2);
+
+    const bad = result.errors.find((e) => e.guest_id === "G002");
+    expect(bad?.message).toContain("abc@gmail.cm");
+    expect(bad?.message).toContain("Did you mean 'abc@gmail.com'?");
+
+    const misspelt = result.errors.find((e) => e.guest_id === "G003");
+    expect(misspelt?.message).toContain("priya@gmail.com");
+
+    // The correct address on the same sheet is left alone.
+    expect(result.errors.some((e) => e.guest_id === "G001")).toBe(false);
+  });
+
   it("rejects duplicate guest ids", async () => {
     const result = await parse("bad-duplicate-guest-id.xlsx");
     expect(result.ok).toBe(false);

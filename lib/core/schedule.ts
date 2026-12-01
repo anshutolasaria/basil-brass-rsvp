@@ -61,6 +61,10 @@ export function computeDueWork(
   if (open) {
     for (const g of guests) {
       if (g.opted_out) continue;
+      // The address does not work. Reminding it again achieves nothing, and
+      // every attempt is another bounce in the owner's mailbox. The host has
+      // already been told, and only they can fix it.
+      if (g.bounced) continue;
 
       if (g.attendance === "unclear" && !g.clarification_sent) {
         clarifications.push(g.guest_id);

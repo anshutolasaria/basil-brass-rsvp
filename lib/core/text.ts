@@ -100,6 +100,50 @@ export function isBounce(
 }
 
 /**
+ * Which address a bounce is complaining about.
+ *
+ * A delivery failure arrives from mailer-daemon, never from the guest, so the
+ * guest it concerns has to be read out of the message itself. Postfix and
+ * Gmail both set `X-Failed-Recipients`; where that is missing, the body names
+ * the address, usually right after "Your message wasn't delivered to".
+ *
+ * Returns every address found, lower-cased. The caller matches them against
+ * the roster, so an address belonging to nobody is harmless.
+ */
+export function failedRecipients(
+  headers: Record<string, string | undefined>,
+  body: string,
+): string[] {
+  const found = new Set<string>();
+
+  const headerValue =
+    headers["x-failed-recipients"] ??
+    headers["final-recipient"] ??
+    headers["original-recipient"] ??
+    "";
+  for (const part of headerValue.split(/[,;]/)) {
+    const address = part.replace(/^.*;/, "").trim().toLowerCase();
+    if (address.includes("@")) found.add(address.replace(/^<|>$/g, ""));
+  }
+
+  // The human-readable part of the bounce. Bounded, because a bounce quotes
+  // the whole original message underneath - including our own From address.
+  const head = (body ?? "").slice(0, 2000);
+  const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+  let match: RegExpExecArray | null;
+  while ((match = ADDRESS.exec(head)) !== null) {
+    const address = match[0].toLowerCase();
+    // Never the postmaster's own address, and never a support link.
+    if (/mailer-daemon|postmaster|noreply|no-reply|googlemail\.com>?$/.test(address)) {
+      continue;
+    }
+    found.add(address);
+  }
+
+  return [...found];
+}
+
+/**
  * Pull the event tag out of a subject line: "Re: [EV-01] ..." -> "EV-01".
  * Returns every tag found, because a forwarded thread can carry more than one.
  */

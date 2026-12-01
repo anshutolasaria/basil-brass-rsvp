@@ -16,6 +16,7 @@ export type EmailKind =
   | "clarify"
   | "waitlist"
   | "escalation"
+  | "bounce_alert"
   | "final_report"
   | "upload_error";
 

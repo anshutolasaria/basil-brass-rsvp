@@ -157,11 +157,28 @@ collected — not just the first one. If there is even one:
 
 Rejected: a file that is not a readable `.xlsx`, is empty, or is over 4 MB; a
 missing `Guests` or `Event` sheet; a missing required column; an empty guest
-list; a guest missing `guest_id`, `name` or `email`; a malformed email; duplicate
-guest IDs or duplicate emails; an `Event` sheet with no data row; a missing
+list; a guest missing `guest_id`, `name` or `email`; a malformed email; an address
+that is well formed but almost certainly a typo (`abc@gmail.cm`, `neha@gmial.com`
+- see below); duplicate guest IDs or duplicate emails; an `Event` sheet with no data row; a missing
 `event_id`; a missing or malformed `host_email`; a `venue_capacity` that is not a
 whole number of at least 1; a `reminder_gap_minutes` or `rsvp_window_minutes`
 that is not positive.
+
+**Addresses that are valid but wrong.** `abc@gmail.cm` passes every syntax
+check there is - `.cm` is Cameroon, a real top-level domain - so nothing about
+its shape is invalid. It is still a typo, and left alone the only sign is a
+bounce hours later or a guest who is simply never heard from. The upload is
+therefore held and the host is asked to confirm, with the correction suggested:
+
+> Guests sheet, row 3, guest G002: email 'abc@gmail.cm' looks like a typo. Did
+> you mean 'abc@gmail.com'? Please correct it, or confirm the address is right.
+
+The check is deliberately narrow, because a false positive blocks a whole
+upload. It fires only on providers that use exactly one domain (anything under
+`gmail.` that is not `gmail.com`), on a curated list of misspelt provider names
+(`gmial.com`, `hotmial.com`), and on top-level domains that do not exist at all
+(`.con`, `.ocm`). Real country domains - `yahoo.co.in`, `hotmail.co.uk`,
+`example.cm` - are left alone.
 
 Accepted with a warning: more than one `Event` row (the first is used); an
 `rsvp_window_minutes` over 120; a `reminder_gap_minutes` not smaller than the
@@ -183,6 +200,7 @@ text, from the display name **Basil & Brass Events**. Timers count from
 | 3 | Clarification | `[EV-01] Quick check: are you joining us?` | Exactly once, at the next tick after an unclear reply |
 | 4 | Waitlist | `[EV-01] You're on the waitlist for Annual Client Dinner` | At the close, to an acceptance that did not fit |
 | 5 | Escalation | `[EV-01] ESCALATION [G004]` | At the close, one per VIP who never replied, to the host, **before** the report |
+| 5b | Undeliverable | `[EV-01] Undeliverable address [G002]` | To the host, as soon as a bounce is seen for that guest |
 | 6 | Final headcount | `[EV-01] Final headcount` | At the close, to the host |
 
 Reminders and clarifications set `In-Reply-To` and `References` to the
@@ -210,8 +228,18 @@ Nothing in the mailbox is ever deleted, moved or flagged, and the unread flag is
 never relied on: processed messages are tracked by `Message-ID` in the database,
 so opening an email by hand changes nothing. Mail from people who are not guests
 is noted by ID only — none of its content is stored. Auto-replies
-(`Auto-Submitted`, out-of-office) and bounces (mailer-daemon, postmaster) are
-recognised and skipped; a bounce is logged against the guest. Quoted history and
+(`Auto-Submitted`, out-of-office) are recognised and skipped.
+
+**Bounces are checked before the sender is matched against the roster**, which
+matters more than it sounds: a delivery failure comes from mailer-daemon, never
+from the guest, so matching first means every genuine bounce is discarded as
+mail from a stranger. The failed address is read from `X-Failed-Recipients`, or
+out of the bounce's own text where that header is missing. The guest is marked
+as bounced, no further mail is sent to that address, and **the host is emailed
+at once** - subject `[EV-01] Undeliverable address [G002]` - because a wrong
+address is something only a person can fix, and only before the window closes.
+Left to the final headcount it would read as `NO_REPLY`, indistinguishable from
+somebody who simply ignored the invitation. Quoted history and
 signatures are stripped before parsing, so the invitation's own words are not
 read back as the guest's answer.
 
@@ -563,6 +591,9 @@ sees:
   subject tag must match, as specified. A guest who composes a brand-new email
   instead of replying will not be matched; the dashboard shows the message with
   `ignored_no_event_tag` so it is visible rather than lost.
+- **An address that bounces stops being written to**, is reported to the host
+  immediately, and still appears as `NO_REPLY` in the final headcount rather
+  than being dropped from the roster.
 - **Timers count from the invitation**, not from the upload or from the file.
 - **The second reminder is a full gap after the first one was sent**, not
   simply twice the gap after the invitation. If the first reminder went out

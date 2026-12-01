@@ -385,6 +385,24 @@ const fixtures: Fixture[] = [
     ],
   },
   {
+    // The address that prompted this check: perfectly well formed, and still
+    // wrong. .cm is Cameroon, so no syntax rule will ever catch it.
+    file: "bad-email-typo.xlsx",
+    dirs: [fixturesDir, samplesDir],
+    sheets: [
+      {
+        name: "Guests",
+        rows: [
+          GUEST_HEADER,
+          ["G001", "Neha Joshi", "neha.joshi@gmail.com", "Yes"],
+          ["G002", "Arjun Mehta", "abc@gmail.cm", "No"],
+          ["G003", "Priya Nair", "priya@gmial.com", "No"],
+        ],
+      },
+      { name: "Event", rows: [EVENT_HEADER, DEMO_EVENT] },
+    ],
+  },
+  {
     file: "bad-everything.xlsx",
     dirs: [fixturesDir, samplesDir],
     sheets: [

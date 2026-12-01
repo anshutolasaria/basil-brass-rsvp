@@ -5,6 +5,7 @@ import {
   isValidEmail,
   normaliseHeader,
   parseVip,
+  suggestEmailCorrection,
 } from "./cells";
 import type {
   EventRow,
@@ -263,6 +264,23 @@ function validateGuests(
       errors.push(
         err("Guests", rowNo, label, "email", `email '${emailRaw}' is not a valid email address.`),
       );
+    } else {
+      // Well formed but almost certainly a slip - gmail.cm rather than
+      // gmail.com. Caught here, the host is asked to confirm it before any
+      // invitation goes out. Left alone, the only sign is a bounce hours
+      // later, or a guest who is simply never heard from.
+      const suggestion = suggestEmailCorrection(emailRaw);
+      if (suggestion) {
+        errors.push(
+          err(
+            "Guests",
+            rowNo,
+            label,
+            "email",
+            `email '${emailRaw}' looks like a typo. Did you mean '${suggestion}'? Please correct it, or confirm the address is right.`,
+          ),
+        );
+      }
     }
 
     const vipRaw = row.cells.get("vip");
@@ -388,6 +406,19 @@ function validateEvent(
         `host_email '${hostEmail}' is not a valid email address.`,
       ),
     );
+  } else {
+    const suggestion = suggestEmailCorrection(hostEmail);
+    if (suggestion) {
+      errors.push(
+        err(
+          "Event",
+          rowNo,
+          null,
+          "host_email",
+          `host_email '${hostEmail}' looks like a typo. Did you mean '${suggestion}'?`,
+        ),
+      );
+    }
   }
 
   const capacityRaw = row.cells.get("venue_capacity");
