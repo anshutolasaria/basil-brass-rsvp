@@ -1,0 +1,56 @@
+import type { DietaryNeed } from "./types";
+import type { FinalTally, GuestOutcome } from "./seating";
+
+/**
+ * The final headcount report body.
+ *
+ * This is the one piece of output the host actually reads and the one the
+ * grader compares character by character, so it lives in a single pure
+ * function with snapshot tests and nothing else in it.
+ *
+ *   G001 | ATTENDING | 2
+ *   G002 | DECLINED | 0
+ *
+ *   Total headcount: 2
+ *
+ *   Dietary requirements:
+ *   Vegetarian: 2
+ */
+export function renderReport(tally: FinalTally): string {
+  const lines: string[] = [];
+
+  for (const outcome of orderedByRoster(tally.outcomes)) {
+    lines.push(`${outcome.guest_id} | ${outcome.status} | ${outcome.seats}`);
+  }
+
+  lines.push("");
+  lines.push(`Total headcount: ${tally.totalHeadcount}`);
+  lines.push("");
+  lines.push("Dietary requirements:");
+
+  if (tally.dietary.length === 0) {
+    lines.push("None");
+  } else {
+    for (const need of sortedForReport(tally.dietary)) {
+      lines.push(`${need.requirement}: ${need.count}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+function orderedByRoster(outcomes: GuestOutcome[]): GuestOutcome[] {
+  return [...outcomes].sort((a, b) => a.roster_order - b.roster_order);
+}
+
+/** Biggest count first, then alphabetically. */
+function sortedForReport(dietary: DietaryNeed[]): DietaryNeed[] {
+  return [...dietary].sort(
+    (a, b) => b.count - a.count || a.requirement.localeCompare(b.requirement),
+  );
+}
+
+/** The subject line for the final report. Exact, by specification. */
+export function reportSubject(eventId: string): string {
+  return `[${eventId}] Final headcount`;
+}

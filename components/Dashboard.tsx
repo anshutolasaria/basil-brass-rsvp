@@ -1,0 +1,549 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Copy,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
+import type { RunStatusView } from "@/lib/engine/status";
+import { countdown, istFull, istTime } from "@/lib/time";
+
+const POLL_MS = 15_000;
+
+const STATUS_PILL: Record<string, { label: string; cls: string }> = {
+  SENDING_INVITES: { label: "Sending invites", cls: "status-pill--sending" },
+  OPEN: { label: "Collecting RSVPs", cls: "status-pill--open" },
+  CLOSING: { label: "Closing", cls: "status-pill--sending" },
+  CLOSED: { label: "Closed", cls: "status-pill--closed" },
+};
+
+const STATUS_WORD: Record<string, string> = {
+  ATTENDING: "Attending",
+  DECLINED: "Declined",
+  WAITLISTED: "Waitlisted",
+  NO_REPLY: "No reply",
+  AWAITING: "Awaiting",
+  UNCLEAR: "Unclear",
+};
+
+const EMAIL_KIND: Record<string, string> = {
+  invite: "Invitation",
+  reminder: "Reminder",
+  clarify: "Clarifying email",
+  waitlist: "Waitlist notice",
+  escalation: "Escalation to host",
+  final_report: "Final headcount to host",
+};
+
+export default function Dashboard({ runId }: { runId: string }) {
+  const [data, setData] = useState<RunStatusView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  const ticking = useRef(false);
+
+  const load = useCallback(async (): Promise<RunStatusView | null> => {
+    try {
+      const response = await fetch(`/api/events/${runId}`, { cache: "no-store" });
+      const payload = (await response.json()) as RunStatusView | { error?: string };
+      if (!response.ok || !("ok" in payload)) {
+        setError(
+          ("error" in payload && payload.error) ||
+            `The event could not be loaded (HTTP ${response.status}).`,
+        );
+        return null;
+      }
+      setError(null);
+      setData(payload);
+      return payload;
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "The event could not be loaded.",
+      );
+      return null;
+    }
+  }, [runId]);
+
+  /** Ask the server to process anything that is due, then reload. */
+  const tick = useCallback(
+    async (manual: boolean) => {
+      if (ticking.current) return;
+      ticking.current = true;
+      if (manual) setChecking(true);
+      try {
+        await fetch(`/api/cron/tick?run_id=${encodeURIComponent(runId)}`, {
+          method: "POST",
+        });
+      } catch {
+        // A failed tick is not fatal: the external scheduler runs every minute.
+      } finally {
+        ticking.current = false;
+        if (manual) setChecking(false);
+        await load();
+      }
+    },
+    [runId, load],
+  );
+
+  // Poll every 15 seconds. The poll doubles as a backup scheduler: if nothing
+  // has processed this event for a minute, the open dashboard nudges it.
+  useEffect(() => {
+    let cancelled = false;
+
+    const poll = async (mayTick: boolean) => {
+      if (cancelled) return;
+      const fresh = await load();
+      if (!cancelled && mayTick && fresh?.tick_due) await tick(false);
+    };
+
+    // The first poll is deferred by a turn of the event loop, so the effect
+    // body itself never updates state synchronously.
+    const first = setTimeout(() => void poll(false), 0);
+    const id = setInterval(() => void poll(true), POLL_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [load, tick]);
+
+  // A one-second clock, so the countdown moves between polls.
+  useEffect(() => {
+    const id = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  if (error && !data) {
+    return (
+      <main className="page page--narrow stack">
+        <div className="alert" role="alert">
+          <p className="alert__title">
+            <AlertTriangle size={18} aria-hidden />
+            This event could not be loaded
+          </p>
+          <p className="small" style={{ margin: 0 }}>
+            {error}
+          </p>
+        </div>
+        <p>
+          <Link href="/">Back to the upload page</Link>
+        </p>
+      </main>
+    );
+  }
+
+  if (!data) {
+    return (
+      <main className="page stack">
+        <p className="muted" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <Loader2 size={18} className="spin" aria-hidden />
+          Loading the event...
+        </p>
+      </main>
+    );
+  }
+
+  const pill = STATUS_PILL[data.status] ?? {
+    label: data.status,
+    cls: "status-pill--open",
+  };
+  const remaining = data.closed
+    ? "closed"
+    : countdown(data.window_closes_at, new Date(clock));
+
+  const { room } = data;
+  const vipPct = room.capacity > 0 ? (room.vip_seats / room.capacity) * 100 : 0;
+  const otherPct = room.capacity > 0 ? (room.other_seats / room.capacity) * 100 : 0;
+
+  return (
+    <main className="page stack">
+      <header className="header-row">
+        <div style={{ minWidth: 0 }}>
+          <p className="eyebrow">Basil &amp; Brass Events</p>
+          <h1 className="event-title serif">{data.event_name}</h1>
+          <p className="subline">
+            <span>{data.event_id}</span>
+            <span aria-hidden>&middot;</span>
+            <span>Venue for {data.venue_capacity}</span>
+            <span aria-hidden>&middot;</span>
+            <span>
+              RSVPs {data.closed ? "closed" : "close"} at{" "}
+              {istTime(data.window_closes_at)} (IST)
+            </span>
+            {!data.closed && (
+              <>
+                <span aria-hidden>&middot;</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+                  {remaining} left
+                </span>
+              </>
+            )}
+            <span className={`status-pill ${pill.cls}`}>
+              <Circle size={9} fill="currentColor" aria-hidden />
+              {pill.label}
+            </span>
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void tick(true)}
+          disabled={checking || data.closed}
+        >
+          {checking ? (
+            <Loader2 size={17} className="spin" aria-hidden />
+          ) : (
+            <RefreshCw size={17} aria-hidden />
+          )}
+          {checking ? "Checking..." : "Check inbox now"}
+        </button>
+      </header>
+
+      {error && (
+        <div className="alert" role="alert">
+          <p className="alert__title">
+            <AlertTriangle size={18} aria-hidden />
+            The last refresh failed
+          </p>
+          <p className="small" style={{ margin: 0 }}>
+            {error} The page will keep trying.
+          </p>
+        </div>
+      )}
+
+      <ConfigWarnings data={data} />
+
+      <section className="card">
+        <h2 className="card__title serif">The room</h2>
+        <p className="card__sub">
+          {data.closed
+            ? "Final allocation, sent to the host."
+            : "Provisional - seats accepted so far."}
+        </p>
+        <div className="room__figure">
+          {room.used} of {room.capacity} seats
+        </div>
+        <p className="room__note">
+          {room.free} free &middot; {data.counts.attending} attending &middot;{" "}
+          {data.counts.waitlisted} waitlisted &middot; {data.counts.awaiting}{" "}
+          awaiting a reply
+        </p>
+        <div
+          className="bar"
+          role="img"
+          aria-label={`${room.used} of ${room.capacity} seats taken`}
+        >
+          <div
+            className="bar__seg bar__seg--vip"
+            style={{ width: `${Math.min(100, vipPct)}%` }}
+          />
+          <div
+            className="bar__seg bar__seg--guest"
+            style={{ width: `${Math.min(100 - vipPct, otherPct)}%` }}
+          />
+        </div>
+        <div className="legend">
+          <span className="legend__item">
+            <span
+              className="legend__swatch"
+              style={{ background: "var(--brass)" }}
+            />
+            VIP seats ({room.vip_seats})
+          </span>
+          <span className="legend__item">
+            <span
+              className="legend__swatch"
+              style={{ background: "var(--basil)" }}
+            />
+            Other guests and plus-ones ({room.other_seats})
+          </span>
+          <span className="legend__item">
+            <span
+              className="legend__swatch"
+              style={{ background: "var(--free-seat)" }}
+            />
+            Free ({room.free})
+          </span>
+        </div>
+      </section>
+
+      {data.closed && data.report && (
+        <section className="card">
+          <div className="header-row" style={{ marginBottom: 12 }}>
+            <div>
+              <h2 className="card__title serif">Final headcount</h2>
+              <p className="card__sub" style={{ marginBottom: 0 }}>
+                Sent to {data.host_email}
+                {data.report_sent_at ? ` at ${istTime(data.report_sent_at)} (IST)` : ""}
+                . Subject: <code>[{data.event_id}] Final headcount</code>
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn--ghost btn--small"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(data.report ?? "")
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  })
+                  .catch(() => setCopied(false));
+              }}
+            >
+              {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <pre className="mono">{data.report}</pre>
+        </section>
+      )}
+
+      <div className="columns">
+        <section className="card">
+          <h2 className="card__title serif">Guest ledger</h2>
+          <p className="card__sub">
+            {data.counts.guests} guests &middot; {data.counts.emails_sent} emails
+            sent &middot; {data.counts.replies} replies read. Select a row to see
+            that guest&apos;s emails.
+          </p>
+          <div className="ledger">
+            {data.guests.map((guest) => {
+              const open = expanded === guest.guest_id;
+              return (
+                <div key={guest.guest_id}>
+                  <button
+                    type="button"
+                    className="ledger__row"
+                    aria-expanded={open}
+                    onClick={() => setExpanded(open ? null : guest.guest_id)}
+                  >
+                    <span style={{ minWidth: 0 }}>
+                      <span className="ledger__name">
+                        {guest.name}
+                        {guest.vip && <span className="tag-vip">VIP</span>}
+                        <span className="ledger__id">{guest.guest_id}</span>
+                      </span>
+                      {guest.note && <span className="ledger__note">{guest.note}</span>}
+                    </span>
+                    <span className="ledger__right">
+                      <span
+                        className={`status status--${guest.status.toLowerCase()}`}
+                      >
+                        {STATUS_WORD[guest.status] ?? guest.status}
+                      </span>
+                      <span className="ledger__seats">{guest.seats}</span>
+                      {open ? (
+                        <ChevronDown size={16} aria-hidden className="muted" />
+                      ) : (
+                        <ChevronRight size={16} aria-hidden className="muted" />
+                      )}
+                    </span>
+                  </button>
+
+                  {open && <GuestDetail guest={guest} />}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <div className="stack">
+          <section className="card">
+            <h2 className="card__title serif">For the kitchen</h2>
+            <p className="card__sub">
+              {data.closed
+                ? "Seated guests only."
+                : "Based on acceptances so far."}
+            </p>
+            {data.dietary.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                No dietary requirements recorded yet.
+              </p>
+            ) : (
+              <div className="pill-row">
+                {data.dietary.map((need) => (
+                  <span className="pill" key={need.requirement}>
+                    {need.requirement} &middot; {need.count}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {data.silent_vips.length > 0 && (
+            <section className="alert">
+              <p className="alert__title">
+                <AlertTriangle size={18} aria-hidden />
+                Needs the host
+              </p>
+              <ul className="alert__list">
+                {data.silent_vips.map((vip) => (
+                  <li key={vip.guest_id}>
+                    <strong>{vip.name}</strong> ({vip.guest_id}) &mdash; VIP, no
+                    reply after {vip.reminders_sent} reminder
+                    {vip.reminders_sent === 1 ? "" : "s"}.
+                  </li>
+                ))}
+              </ul>
+              <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
+                {data.closed
+                  ? `${data.escalations_sent} escalation email${data.escalations_sent === 1 ? "" : "s"} sent to ${data.host_email}. These VIPs are not counted in the headcount.`
+                  : `If they are still silent when the window closes, one escalation email per VIP will be sent to ${data.host_email} before the final headcount.`}
+              </p>
+            </section>
+          )}
+
+          <section className="card">
+            <h2 className="card__title serif">Activity</h2>
+            <p className="card__sub">
+              Every email sent and received, in IST.
+            </p>
+            {data.activity.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                Nothing yet.
+              </p>
+            ) : (
+              <ul className="timeline">
+                {[...data.activity].reverse().map((item, index) => (
+                  <li key={`${item.at}-${index}`}>
+                    <span className="timeline__time">{istTime(item.at)}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span className="timeline__dir" style={{ marginRight: 6 }}>
+                        {item.direction === "out" ? (
+                          <ArrowUpRight
+                            size={14}
+                            aria-label="sent"
+                            style={{ color: "var(--basil)" }}
+                          />
+                        ) : item.direction === "in" ? (
+                          <ArrowDownLeft
+                            size={14}
+                            aria-label="received"
+                            style={{ color: "var(--brass)" }}
+                          />
+                        ) : (
+                          <Circle size={10} aria-hidden className="muted" />
+                        )}
+                      </span>
+                      <span className="timeline__title">{item.title}</span>
+                      {item.detail && (
+                        <span className="timeline__detail"> &mdash; {item.detail}</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <p className="small muted" style={{ textAlign: "center" }}>
+        This page refreshes every 15 seconds. Final headcount is sent to the
+        host only &mdash; the caterer is never contacted. &middot;{" "}
+        <Link href="/">Upload another list</Link>
+      </p>
+    </main>
+  );
+}
+
+function ConfigWarnings({ data }: { data: RunStatusView }) {
+  const problems: string[] = [];
+  if (!data.config.email) {
+    problems.push(
+      "Email is not configured (GMAIL_USER / GMAIL_APP_PASSWORD), so nothing can be sent or read.",
+    );
+  }
+  if (!data.config.gemini) {
+    problems.push(
+      "GEMINI_API_KEY is not set, so replies are read by the built-in keyword parser instead of the AI.",
+    );
+  }
+  const warnings = [...data.warnings, ...problems];
+  if (warnings.length === 0) return null;
+
+  return (
+    <div className="alert" role="status">
+      <p className="alert__title">
+        <AlertTriangle size={18} aria-hidden />
+        Worth knowing
+      </p>
+      <ul className="alert__list">
+        {warnings.map((warning, index) => (
+          <li key={index}>{warning}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function GuestDetail({ guest }: { guest: RunStatusView["guests"][number] }) {
+  return (
+    <div className="detail">
+      <div className="detail__block">
+        <div className="detail__label">Emails sent</div>
+        {guest.emails.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            Nothing sent yet.
+          </p>
+        ) : (
+          <ul style={{ margin: 0, paddingLeft: 18 }} className="small">
+            {guest.emails.map((email, index) => (
+              <li key={index} style={{ marginBottom: 4 }}>
+                <strong>{EMAIL_KIND[email.kind] ?? email.kind}</strong>
+                {email.kind === "reminder" ? ` ${email.seq} of 2` : ""} &mdash;{" "}
+                {email.status === "sent"
+                  ? `sent ${istFull(email.sent_at)} IST`
+                  : email.status === "suppressed"
+                    ? "not sent (guest opted out)"
+                    : `${email.status}${email.error ? `: ${email.error}` : ""}`}
+                <div className="muted">{email.subject}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="detail__block" style={{ marginBottom: 0 }}>
+        <div className="detail__label">Replies received</div>
+        {guest.replies.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            No reply yet.
+          </p>
+        ) : (
+          guest.replies.map((reply, index) => (
+            <div key={index} style={{ marginBottom: 12 }}>
+              <div className="small muted" style={{ marginBottom: 4 }}>
+                {istFull(reply.received_at)} IST
+                {reply.outcome && reply.outcome !== "applied"
+                  ? ` · ${reply.outcome.replace(/_/g, " ")}`
+                  : ""}
+              </div>
+              {reply.text && <div className="quote">{reply.text}</div>}
+              {reply.parsed ? (
+                <div className="small muted" style={{ marginTop: 6 }}>
+                  Understood by {reply.parser === "gemini" ? "Gemini" : "the keyword parser"} as:{" "}
+                  <code>{JSON.stringify(reply.parsed)}</code>
+                </div>
+              ) : null}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
