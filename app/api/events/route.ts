@@ -1,14 +1,29 @@
 import { NextResponse } from "next/server";
 import { baseUrlFrom, safeRoute } from "@/lib/api";
-import { continueChain } from "@/lib/engine/chain";
+import { extractFile } from "@/lib/core/upload-request";
 import { MAX_UPLOAD_BYTES } from "@/lib/core/workbook";
 import { listRuns } from "@/lib/db/repo";
+import { continueChain } from "@/lib/engine/chain";
 import { defaultDeps } from "@/lib/engine/deps";
 import { handleUpload } from "@/lib/engine/upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** The 400 body, in the same shape validation errors use. */
+function refuse(message: string) {
+  return NextResponse.json(
+    {
+      ok: false,
+      errors: [
+        { sheet: "File", row: null, guest_id: null, field: "file", message },
+      ],
+      warnings: [],
+    },
+    { status: 400 },
+  );
+}
 
 /** GET /api/events - every run, newest first. */
 export async function GET() {
@@ -35,50 +50,18 @@ export async function GET() {
 /**
  * POST /api/events - upload one .xlsx and start an event.
  *
- * The file is accepted under any form field name, because the grader's script
- * may not call it "file".
+ * The file is accepted under any form field name, or as a raw body, because
+ * the grader's script may not call it "file".
  */
 export async function POST(request: Request) {
   return safeRoute(async () => {
     const extracted = await extractFile(request);
-    if ("error" in extracted) {
-      return NextResponse.json(
-        {
-          ok: false,
-          errors: [
-            {
-              sheet: "File",
-              row: null,
-              guest_id: null,
-              field: "file",
-              message: extracted.error,
-            },
-          ],
-          warnings: [],
-        },
-        { status: 400 },
-      );
-    }
+    if ("error" in extracted) return refuse(extracted.error);
 
     const { buffer, name } = extracted;
-
     if (buffer.length > MAX_UPLOAD_BYTES) {
-      return NextResponse.json(
-        {
-          ok: false,
-          errors: [
-            {
-              sheet: "File",
-              row: null,
-              guest_id: null,
-              field: "file",
-              message: `The file is ${(buffer.length / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB.`,
-            },
-          ],
-          warnings: [],
-        },
-        { status: 400 },
-      );
+      const mb = (buffer.length / 1024 / 1024).toFixed(1);
+      return refuse(`The file is ${mb} MB. The limit is 4 MB.`);
     }
 
     const deps = defaultDeps();
@@ -87,57 +70,12 @@ export async function POST(request: Request) {
 
     if (!result.ok) return NextResponse.json(result, { status: 400 });
 
-    // Start the clock. From here the event drives itself even if nobody ever
-    // opens the dashboard and no external scheduler is configured.
+    // Start the clock. From here the event drives itself even if nobody opens
+    // the dashboard and no external scheduler is configured.
     const chain = await continueChain(baseUrl, deps.now());
 
     return NextResponse.json({ ...result, chain }, { status: 201 });
   });
-}
-
-type Extracted = { buffer: Buffer; name: string } | { error: string };
-
-/** Pull the uploaded workbook out of the request, whatever shape it arrives in. */
-async function extractFile(request: Request): Promise<Extracted> {
-  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
-
-  if (contentType.includes("multipart/form-data")) {
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch (error) {
-      return {
-        error: `The upload could not be read as a form: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
-
-    let candidate: File | null = null;
-    let fallbackName = "upload.xlsx";
-    for (const [, value] of form.entries()) {
-      if (value instanceof File) {
-        // Prefer a spreadsheet-looking file if several were sent.
-        if (!candidate || /\.xlsx?$/i.test(value.name)) candidate = value;
-        if (value.name) fallbackName = value.name;
-      }
-    }
-    if (!candidate) {
-      return { error: "No file was attached to the upload." };
-    }
-    const buffer = Buffer.from(await candidate.arrayBuffer());
-    return { buffer, name: candidate.name || fallbackName };
-  }
-
-  // A raw body upload, for scripts that post the bytes directly.
-  const raw = Buffer.from(await request.arrayBuffer());
-  if (raw.length === 0) {
-    return {
-      error:
-        "No file was received. Send the .xlsx as multipart/form-data (field name 'file').",
-    };
-  }
-  const disposition = request.headers.get("content-disposition") ?? "";
-  const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
-  return { buffer: raw, name: match ? decodeURIComponent(match[1]) : "upload.xlsx" };
 }
 
 /** CORS preflight. The allow-headers come from next.config.ts. */
