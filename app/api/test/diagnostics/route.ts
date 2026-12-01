@@ -43,9 +43,74 @@ async function listModels(): Promise<string[]> {
     .filter(Boolean);
 }
 
+/**
+ * Try a one-line generation against each named model and report what came
+ * back. Used to choose the fallback chain from evidence rather than guesswork.
+ */
+async function probeModels(names: string[]): Promise<Record<string, string>> {
+  const key = (process.env.GEMINI_API_KEY ?? "").trim();
+  const results: Record<string, string> = {};
+
+  await Promise.all(
+    names.map(async (model) => {
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "x-goog-api-key": key,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: "Reply with the single word: ok" }] }],
+              generationConfig: { maxOutputTokens: 16, temperature: 0 },
+            }),
+            signal: AbortSignal.timeout(15_000),
+          },
+        );
+        if (!response.ok) {
+          const text = await response.text();
+          results[model] = `HTTP ${response.status}: ${text.slice(0, 110)}`;
+          return;
+        }
+        results[model] = "ok";
+      } catch (error) {
+        results[model] =
+          error instanceof Error ? error.message.slice(0, 110) : String(error);
+      }
+    }),
+  );
+
+  return results;
+}
+
+const PROBE_CANDIDATES = [
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  "gemini-2.5-flash",
+];
+
 export async function GET(request: Request) {
   return safeRoute(async () => {
     const url = new URL(request.url);
+
+    if (url.searchParams.has("probe")) {
+      if (!adminAuthorised(request)) {
+        return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
+      }
+      return NextResponse.json({
+        ok: true,
+        probe: await probeModels(PROBE_CANDIDATES),
+      });
+    }
     if (!adminAuthorised(request)) {
       return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
     }
