@@ -22,8 +22,30 @@ export const maxDuration = 60;
  * only whether each one worked and, when it did not, the error a person needs
  * in order to fix it.
  */
+/** Ask the API which models this key may use, newest-looking first. */
+async function listModels(): Promise<string[]> {
+  const key = (process.env.GEMINI_API_KEY ?? '').trim();
+  const response = await fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+    { headers: { 'x-goog-api-key': key } },
+  );
+  if (!response.ok) {
+    throw new Error('models list failed: HTTP ' + response.status);
+  }
+  const body = (await response.json()) as {
+    models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  };
+  return (body.models ?? [])
+    .filter((m) =>
+      (m.supportedGenerationMethods ?? []).includes('generateContent'),
+    )
+    .map((m) => (m.name ?? '').replace(/^models\//, ''))
+    .filter(Boolean);
+}
+
 export async function GET(request: Request) {
   return safeRoute(async () => {
+    const url = new URL(request.url);
     if (!adminAuthorised(request)) {
       return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
     }
@@ -80,6 +102,17 @@ export async function GET(request: Request) {
         parsed: outcome.parsed,
         error: outcome.error ?? null,
       };
+
+      // When the model is the problem, say which ones this key can reach.
+      if (outcome.parser !== "gemini" || url.searchParams.has("models")) {
+        try {
+          checks.gemini_models = await listModels();
+        } catch (error) {
+          checks.gemini_models = {
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }
     }
 
     const allOk = Object.values(checks).every(
