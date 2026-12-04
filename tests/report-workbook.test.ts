@@ -104,7 +104,7 @@ describe("the downloadable report", () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual([
       "Guest list",
       "Dietary summary",
-      "Event",
+      "Summary",
     ]);
   });
 
@@ -117,11 +117,12 @@ describe("the downloadable report", () => {
       "Email",
       "VIP",
       "Status",
-      "Seats",
-      "Bringing",
+      "Seats taken",
+      "Extra guests",
       "Dietary requirements",
       "Replied",
       "Reminders sent",
+      "What happened",
     ]);
   });
 
@@ -140,7 +141,7 @@ describe("the downloadable report", () => {
   it("writes each guest's own row correctly", async () => {
     const wb = await read();
     const sheet = wb.getWorksheet("Guest list")!;
-    expect(cells(sheet.getRow(2))).toEqual([
+    expect(cells(sheet.getRow(2)).slice(0, 10)).toEqual([
       "G001",
       "Neha Joshi",
       "g001@example.com",
@@ -152,6 +153,10 @@ describe("the downloadable report", () => {
       "Yes",
       "0",
     ]);
+    // Every row says in words what the numbers mean.
+    expect(cells(sheet.getRow(2))[10]).toBe(
+      "Coming, and bringing 1 other - so 2 seats.",
+    );
     // Waitlisted: zero seats allocated, but the party size is still visible.
     expect(cells(sheet.getRow(3)).slice(4, 7)).toEqual(["WAITLISTED", "0", "3"]);
     // Never replied at all.
@@ -174,20 +179,64 @@ describe("the downloadable report", () => {
     expect(cells(sheet.getRow(2))).toEqual(["Vegetarian", "2"]);
   });
 
-  it("records the event's own numbers", async () => {
+  it("leads with the one number a host books against", async () => {
     const wb = await read();
-    const sheet = wb.getWorksheet("Event")!;
-    const found = new Map<string, string>();
-    sheet.eachRow({ includeEmpty: false }, (row, n) => {
-      if (n === 1) return;
-      found.set(String(row.getCell(1).value), String(row.getCell(2).value));
+    const sheet = wb.getWorksheet("Summary")!;
+    const first = sheet.getRow(1);
+    expect(String(first.getCell(1).value)).toBe("BOOK FOR");
+    expect(String(first.getCell(3).value)).toBe("2");
+    // And says why it is 2 when only one guest is attending.
+    expect(String(first.getCell(4).value)).toContain("bringing 1 other person");
+  });
+
+  /**
+   * The sheet's whole job: one invited guest can be several people, and a
+   * reader must never have to work that out for themselves.
+   */
+  it("counts guests and people in separate columns, with a sentence", async () => {
+    const wb = await read();
+    const sheet = wb.getWorksheet("Summary")!;
+    const rows = new Map<string, string[]>();
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      rows.set(String(row.getCell(1).value ?? ""), [
+        String(row.getCell(2).value ?? ""),
+        String(row.getCell(3).value ?? ""),
+        String(row.getCell(4).value ?? ""),
+      ]);
     });
-    expect(found.get("Event ID")).toBe("EV-01");
-    expect(found.get("Venue capacity")).toBe("3");
-    expect(found.get("Total headcount (with plus-ones)")).toBe("2");
-    expect(found.get("Waitlisted guests")).toBe("1");
-    expect(found.get("People waiting")).toBe("4");
-    expect(found.get("VIPs who never replied")).toBe("1");
+
+    const coming = rows.get("Coming")!;
+    expect(coming[0]).toBe("1");
+    expect(coming[1]).toBe("2");
+    expect(coming[2]).toContain("2 people at the table");
+
+    const waiting = rows.get("On the waitlist")!;
+    expect(waiting[0]).toBe("1");
+    expect(waiting[1]).toBe("4");
+    expect(waiting[2]).toContain("4 people are waiting");
+    expect(waiting[2]).toContain("NOT in the number above");
+
+    expect(rows.get("Never replied")![0]).toBe("1");
+    // The only silent guest is the VIP, so it reads as one fact, not two.
+    expect(rows.get("Never replied")![2]).toContain("a VIP");
+    expect(rows.get("Never replied")![2]).not.toContain("including");
+    expect(rows.get("Invited in total")![0]).toBe("4");
+    expect(rows.get("Venue capacity")![1]).toBe("3");
+    expect(rows.get("Seats taken")![1]).toBe("2");
+    expect(rows.get("Seats free")![1]).toBe("1");
+  });
+
+  it("explains a full room, and a waitlist that still cannot fit", async () => {
+    const wb = await read();
+    const sheet = wb.getWorksheet("Summary")!;
+    let note = "";
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      if (String(row.getCell(1).value) === "Seats free") {
+        note = String(row.getCell(4).value ?? "");
+      }
+    });
+    // One seat left, but the party waiting needs four.
+    expect(note).toContain("smallest party waiting needs 4 seats");
   });
 
   it("names the file after the event, safely", () => {
