@@ -967,3 +967,57 @@ table.grid tbody tr:hover {
 .timeline--tall {
   max-height: none;
 }
+
+/* The one number first, with its reason beside it. */
+.headline {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 20px;
+  background: var(--basil-tint);
+  border: 1px solid #cddac7;
+  border-radius: 10px;
+}
+
+.headline__n {
+  font-family: var(--font-fraunces), Georgia, serif;
+  font-size: 46px;
+  line-height: 1;
+  color: var(--basil-dark);
+  flex: 0 0 auto;
+}
+
+.headline__label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--basil);
+}
+
+.headline__note {
+  font-size: 14.5px;
+  color: var(--text);
+  margin-top: 3px;
+}
+
+table.grid--tight {
+  min-width: 540px;
+}
+
+/* The seat figure, with the word that says what it counts. */
+.ledger__seatword {
+  display: block;
+  font-family: var(--font-inter), sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.2;
+  margin-top: 1px;
+}
+
+.ledger__seats {
+  min-width: 48px;
+}

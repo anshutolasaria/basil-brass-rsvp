@@ -512,28 +512,91 @@ export default function Dashboard({ runId }: { runId: string }) {
                 ? "Final numbers."
                 : "Live, and changing as replies arrive."}
             </p>
-            <div className="stat-row">
-              <div className="stat">
-                <div className="stat__n">{data.counts.attending}</div>
-                <div className="stat__label">Attending</div>
-              </div>
-              <div className="stat">
-                <div className="stat__n">{data.room.used}</div>
-                <div className="stat__label">Seats taken</div>
-              </div>
-              <div className="stat">
-                <div className="stat__n">{data.counts.waitlisted}</div>
-                <div className="stat__label">Waitlisted</div>
-              </div>
-              <div className="stat">
-                <div className="stat__n">{data.counts.declined}</div>
-                <div className="stat__label">Declined</div>
-              </div>
-              <div className="stat">
-                <div className="stat__n">{data.counts.awaiting}</div>
-                <div className="stat__label">
-                  {data.closed ? "No reply" : "Awaiting"}
+
+            {/*
+              One invited guest can be several people, so the two counts get
+              their own columns. Showing them as a single list of tiles makes
+              "1 attending" and "3 seats taken" look like a contradiction.
+            */}
+            <div className="headline">
+              <div className="headline__n">{data.room.used}</div>
+              <div>
+                <div className="headline__label">
+                  {data.closed ? "People to cater for" : "People so far"}
                 </div>
+                <div className="headline__note">{comingSentence(data)}</div>
+              </div>
+            </div>
+
+            <div className="tablewrap" style={{ marginTop: 18 }}>
+              <table className="grid grid--tight">
+                <thead>
+                  <tr>
+                    <th>Who replied</th>
+                    <th className="num">Guests</th>
+                    <th className="num">People</th>
+                    <th>What that means</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Coming</strong></td>
+                    <td className="num">{data.counts.attending}</td>
+                    <td className="num"><strong>{data.room.used}</strong></td>
+                    <td className="muted">{comingSentence(data)}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>On the waitlist</strong></td>
+                    <td className="num">{data.counts.waitlisted}</td>
+                    <td className="num">{data.waitlist_people}</td>
+                    <td className="muted">
+                      {data.counts.waitlisted === 0
+                        ? "Everyone who said yes got a seat."
+                        : `Said yes, but the room was full. Not in the number above.`}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><strong>Said no</strong></td>
+                    <td className="num">{data.counts.declined}</td>
+                    <td className="num muted">&mdash;</td>
+                    <td className="muted">
+                      {data.counts.declined === 0
+                        ? "Nobody has declined."
+                        : "Told us they cannot come."}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>{data.closed ? "Never replied" : "Still to reply"}</strong>
+                    </td>
+                    <td className="num">{data.counts.awaiting}</td>
+                    <td className="num muted">&mdash;</td>
+                    <td className="muted">
+                      {data.counts.awaiting === 0
+                        ? "Everyone has answered."
+                        : data.silent_vips.length > 0
+                          ? `Includes ${data.silent_vips.length} VIP${data.silent_vips.length === 1 ? "" : "s"}. Not counted above.`
+                          : "Not counted above."}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><strong>Invited in total</strong></td>
+                    <td className="num"><strong>{data.counts.guests}</strong></td>
+                    <td className="num muted">&mdash;</td>
+                    <td className="muted">Every name on the list you uploaded.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="stat-row" style={{ marginTop: 16 }}>
+              <div className="stat">
+                <div className="stat__n">{data.room.capacity}</div>
+                <div className="stat__label">Room holds</div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.room.free}</div>
+                <div className="stat__label">Seats free</div>
               </div>
               <div className="stat">
                 <div className="stat__n">{data.counts.replies}</div>
@@ -651,7 +714,10 @@ export default function Dashboard({ runId }: { runId: string }) {
                       >
                         {STATUS_WORD[guest.status] ?? guest.status}
                       </span>
-                      <span className="ledger__seats">{guest.seats}</span>
+                      <span className="ledger__seats">
+                      {seatFigure(guest)}
+                      <span className="ledger__seatword">{seatWord(guest)}</span>
+                    </span>
                       {open ? (
                         <ChevronDown size={16} aria-hidden className="muted" />
                       ) : (
@@ -816,6 +882,43 @@ export default function Dashboard({ runId }: { runId: string }) {
       </p>
     </main>
   );
+}
+
+/**
+ * What the big number beside a guest means.
+ *
+ * For somebody seated it is the seats they take. For somebody waitlisted it
+ * was previously their seat allocation, which is always zero - a number that
+ * sits directly under a note saying "Bringing 1 more (2 seats)" and flatly
+ * contradicts it. The useful number there is how many people are waiting.
+ */
+function seatFigure(guest: RunStatusView["guests"][number]): number | string {
+  if (guest.status === "ATTENDING") return guest.seats;
+  if (guest.status === "WAITLISTED") return 1 + Math.max(0, guest.plus_ones);
+  return "\u2014";
+}
+
+function seatWord(guest: RunStatusView["guests"][number]): string {
+  if (guest.status === "ATTENDING") {
+    return guest.seats === 1 ? "seat" : "seats";
+  }
+  if (guest.status === "WAITLISTED") return "waiting";
+  return "";
+}
+
+/** Why the headcount is what it is, in one sentence. */
+function comingSentence(data: RunStatusView): string {
+  const guests = data.counts.attending;
+  const people = data.room.used;
+  const extras = people - guests;
+  if (guests === 0) return "Nobody has accepted yet.";
+  if (extras === 0) {
+    return `${guests} guest${guests === 1 ? "" : "s"} coming, nobody bringing anyone.`;
+  }
+  if (guests === 1) {
+    return `1 guest coming, bringing ${extras} other ${extras === 1 ? "person" : "people"}.`;
+  }
+  return `${guests} guests coming, bringing ${extras} others between them.`;
 }
 
 function ConfigWarnings({ data }: { data: RunStatusView }) {
