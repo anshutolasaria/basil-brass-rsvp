@@ -92,6 +92,8 @@ export default function Dashboard({ runId }: { runId: string }) {
   const [rerunning, setRerunning] = useState(false);
   const [rerunError, setRerunError] = useState<string | null>(null);
   const ticking = useRef(false);
+  /** Read inside the watcher loop, which outlives any one render. */
+  const closedRef = useRef(false);
   const [tab, setTab] = useState<TabKey>("overview");
   const [lastChecked, setLastChecked] = useState<number | null>(null);
 
@@ -108,6 +110,7 @@ export default function Dashboard({ runId }: { runId: string }) {
       }
       setError(null);
       setData(payload);
+      closedRef.current = payload.closed;
       return payload;
     } catch (e) {
       setError(
@@ -185,7 +188,9 @@ export default function Dashboard({ runId }: { runId: string }) {
     const watch = async () => {
       while (!cancelled && watching) {
         const started = Date.now();
-        if (document.visibilityState === "visible") {
+        // Nothing to watch for once the window has shut, and nothing to
+        // watch for while the tab is in the background.
+        if (document.visibilityState === "visible" && !closedRef.current) {
           await tick(false);
           setLastChecked(Date.now());
         }
