@@ -417,6 +417,8 @@ All routes run on the Node.js runtime and return JSON (the report route returns
 | `GET` | `/api/events` | List runs, newest first |
 | `GET` | `/api/events/{run_id}` | Full live status of one run |
 | `GET` | `/api/events/{run_id}/report` | The final report as `text/plain`, or `409` while open |
+| `GET` | `/api/events/{run_id}/report.xlsx` | The same report as a spreadsheet: guest list, dietary summary, event numbers |
+| `GET` | `/api/guests` | Everyone ever invited, gathered across every event |
 | `GET`/`POST` | `/api/cron/tick` | Process everything that is due |
 | `POST` | `/api/test/inbound` | Testing only: inject a reply. `404` unless `ADMIN_SECRET` matches |
 
