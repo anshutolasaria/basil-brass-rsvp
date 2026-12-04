@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
+import SiteNav from "@/components/SiteNav";
 import { shortSha } from "@/lib/api";
 
 const fraunces = Fraunces({
@@ -30,6 +31,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
       <body>
+        <SiteNav />
         {children}
         <footer className="footer">
           Basil &amp; Brass Events &middot; Build <code>{shortSha()}</code>

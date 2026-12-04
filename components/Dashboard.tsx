@@ -16,12 +16,32 @@ import {
   RefreshCw,
   RotateCcw,
   Upload,
+  FileSpreadsheet,
+  LayoutDashboard,
+  ListChecks,
+  History,
+  FileDown,
 } from "lucide-react";
 import type { RunStatusView } from "@/lib/engine/status";
 import { countdown, istFull, istTime } from "@/lib/time";
 
-/** How often the open page asks the server what has changed. */
-const POLL_MS = 5_000;
+/**
+ * How often the open page asks the server what has changed. This is a
+ * database read and costs about 400ms, so it can be fast.
+ */
+const POLL_MS = 1_200;
+
+/**
+ * The floor between two inbox checks.
+ *
+ * Checking the inbox means opening an IMAP connection to Gmail, which takes
+ * two to four seconds on its own - that round trip, not this number, is what
+ * sets how quickly a reply can possibly appear. So rather than waiting a
+ * fixed interval the page starts the next check as soon as the last one has
+ * finished, and this is only a floor so a fast reply cannot turn into a
+ * hammering loop.
+ */
+const INBOX_FLOOR_MS = 900;
 
 const STATUS_PILL: Record<string, { label: string; cls: string }> = {
   SENDING_INVITES: { label: "Sending invites", cls: "status-pill--sending" },
@@ -49,6 +69,15 @@ const EMAIL_KIND: Record<string, string> = {
   final_report: "Final headcount to host",
 };
 
+type TabKey = "overview" | "guests" | "activity" | "report";
+
+const TABS: Array<{ key: TabKey; label: string; icon: typeof Circle }> = [
+  { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "guests", label: "Guest ledger", icon: ListChecks },
+  { key: "activity", label: "Activity", icon: History },
+  { key: "report", label: "Report", icon: FileDown },
+];
+
 export default function Dashboard({ runId }: { runId: string }) {
   const router = useRouter();
   const [data, setData] = useState<RunStatusView | null>(null);
@@ -63,6 +92,8 @@ export default function Dashboard({ runId }: { runId: string }) {
   const [rerunning, setRerunning] = useState(false);
   const [rerunError, setRerunError] = useState<string | null>(null);
   const ticking = useRef(false);
+  const [tab, setTab] = useState<TabKey>("overview");
+  const [lastChecked, setLastChecked] = useState<number | null>(null);
 
   const load = useCallback(async (): Promise<RunStatusView | null> => {
     try {
@@ -137,25 +168,40 @@ export default function Dashboard({ runId }: { runId: string }) {
   useEffect(() => {
     let cancelled = false;
 
-    const poll = async (mayTick: boolean) => {
-      if (cancelled) return;
-      const fresh = await load();
-      // Ask the server to look at the mailbox whenever its last look is stale.
-      // That is what makes a reply appear on the page by itself, a few seconds
-      // after the guest sent it, with nobody pressing anything.
-      if (!cancelled && mayTick && fresh?.tick_due && !fresh.closed) {
-        await tick(false);
+    // Two loops, deliberately separate.
+    //
+    // The status poll is a cheap database read, so it runs on a short fixed
+    // interval and keeps the numbers on screen current.
+    const first = setTimeout(() => void load(), 0);
+    const id = setInterval(() => void load(), POLL_MS);
+
+    // The inbox watcher is the slow one: each check opens an IMAP connection
+    // to Gmail. Rather than waiting out an interval between checks, it starts
+    // the next one the moment the last finished, so the delay a guest sees is
+    // one round trip rather than a round trip plus whatever is left of a
+    // timer. It pauses when the tab is hidden, because nobody is watching and
+    // Gmail should not be polled for an empty room.
+    let watching = true;
+    const watch = async () => {
+      while (!cancelled && watching) {
+        const started = Date.now();
+        if (document.visibilityState === "visible") {
+          await tick(false);
+          setLastChecked(Date.now());
+        }
+        const spent = Date.now() - started;
+        if (spent < INBOX_FLOOR_MS) {
+          await new Promise((r) => setTimeout(r, INBOX_FLOOR_MS - spent));
+        }
       }
     };
-
-    // The first poll is deferred by a turn of the event loop, so the effect
-    // body itself never updates state synchronously.
-    const first = setTimeout(() => void poll(true), 0);
-    const id = setInterval(() => void poll(true), POLL_MS);
+    const watcher = setTimeout(() => void watch(), 150);
 
     return () => {
       cancelled = true;
+      watching = false;
       clearTimeout(first);
+      clearTimeout(watcher);
       clearInterval(id);
     };
   }, [load, tick]);
@@ -275,6 +321,29 @@ export default function Dashboard({ runId }: { runId: string }) {
 
       <ConfigWarnings data={data} />
 
+      <div className="tabs" role="tablist">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={`tab${tab === key ? " tab--active" : ""}`}
+            onClick={() => setTab(key)}
+          >
+            <Icon size={16} aria-hidden />
+            {label}
+            {key === "guests" && (
+              <span className="tab__count">{data.counts.guests}</span>
+            )}
+            {key === "activity" && data.activity.length > 0 && (
+              <span className="tab__count">{data.activity.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && (
       <section className="card">
         <h2 className="card__title serif">The room</h2>
         <p className="card__sub">
@@ -331,8 +400,9 @@ export default function Dashboard({ runId }: { runId: string }) {
           </span>
         </div>
       </section>
+      )}
 
-      {data.closed && data.report && (
+      {tab === "report" && data.closed && data.report && (
         <section className="card">
           <div className="header-row" style={{ marginBottom: 12 }}>
             <div>
@@ -364,7 +434,7 @@ export default function Dashboard({ runId }: { runId: string }) {
         </section>
       )}
 
-      {data.closed && (
+      {tab === "overview" && data.closed && (
         <section className="card">
           <div className="header-row" style={{ alignItems: "center" }}>
             <div style={{ minWidth: 0 }}>
@@ -428,7 +498,122 @@ export default function Dashboard({ runId }: { runId: string }) {
         </section>
       )}
 
-      <div className="columns">
+      {tab === "overview" && (
+        <div className="columns">
+          <section className="card">
+            <h2 className="card__title serif">At a glance</h2>
+            <p className="card__sub">
+              {data.closed
+                ? "Final numbers."
+                : "Live, and changing as replies arrive."}
+            </p>
+            <div className="stat-row">
+              <div className="stat">
+                <div className="stat__n">{data.counts.attending}</div>
+                <div className="stat__label">Attending</div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.room.used}</div>
+                <div className="stat__label">Seats taken</div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.counts.waitlisted}</div>
+                <div className="stat__label">Waitlisted</div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.counts.declined}</div>
+                <div className="stat__label">Declined</div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.counts.awaiting}</div>
+                <div className="stat__label">
+                  {data.closed ? "No reply" : "Awaiting"}
+                </div>
+              </div>
+              <div className="stat">
+                <div className="stat__n">{data.counts.replies}</div>
+                <div className="stat__label">Replies read</div>
+              </div>
+            </div>
+          </section>
+
+          <div className="stack">
+            <section className="card">
+              <h2 className="card__title serif">For the kitchen</h2>
+              <p className="card__sub">
+                {data.closed ? "Seated guests only." : "Based on acceptances so far."}
+              </p>
+              {data.dietary.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No dietary requirements recorded yet.
+                </p>
+              ) : (
+                <div className="pill-row">
+                  {data.dietary.map((need) => (
+                    <span className="pill" key={need.requirement}>
+                      {need.requirement} &middot; {need.count}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {data.waitlist.length > 0 && (
+              <section
+                className="alert"
+                style={{ borderColor: "#e3c4a8", background: "#fdf3ec" }}
+              >
+                <p className="alert__title" style={{ color: "var(--waitlist)" }}>
+                  <AlertTriangle size={18} aria-hidden />
+                  Waitlist &mdash; {data.waitlist.length}{" "}
+                  {data.waitlist.length === 1 ? "guest" : "guests"},{" "}
+                  {data.waitlist_people}{" "}
+                  {data.waitlist_people === 1 ? "person" : "people"}
+                </p>
+                <ul className="alert__list">
+                  {data.waitlist.map((w) => (
+                    <li key={w.guest_id}>
+                      <strong>{w.name}</strong> ({w.guest_id}) &mdash; needs{" "}
+                      {w.seats_requested}{" "}
+                      {w.seats_requested === 1 ? "seat" : "seats"}
+                    </li>
+                  ))}
+                </ul>
+                <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
+                  They accepted but the room was full. If places free up, call
+                  them in this order.
+                </p>
+              </section>
+            )}
+
+            {data.silent_vips.length > 0 && (
+              <section className="alert">
+                <p className="alert__title">
+                  <AlertTriangle size={18} aria-hidden />
+                  Needs the host
+                </p>
+                <ul className="alert__list">
+                  {data.silent_vips.map((vip) => (
+                    <li key={vip.guest_id}>
+                      <strong>{vip.name}</strong> ({vip.guest_id}) &mdash; VIP, no
+                      reply after {vip.reminders_sent} reminder
+                      {vip.reminders_sent === 1 ? "" : "s"}.
+                    </li>
+                  ))}
+                </ul>
+                <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
+                  {data.closed
+                    ? `${data.escalations_sent} escalation email${data.escalations_sent === 1 ? "" : "s"} sent to ${data.host_email}. These VIPs are not counted in the headcount.`
+                    : `If they are still silent at the close, one escalation email per VIP goes to ${data.host_email} before the final headcount.`}
+                </p>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "guests" && (
+      <div className="columns columns--single">
         <section className="card">
           <h2 className="card__title serif">Guest ledger</h2>
           <p className="card__sub">
@@ -476,127 +661,153 @@ export default function Dashboard({ runId }: { runId: string }) {
             })}
           </div>
         </section>
+      </div>
+      )}
 
-        <div className="stack">
-          <section className="card">
-            <h2 className="card__title serif">For the kitchen</h2>
-            <p className="card__sub">
-              {data.closed
-                ? "Seated guests only."
-                : "Based on acceptances so far."}
+      {tab === "activity" && (
+        <section className="card">
+          <h2 className="card__title serif">Activity</h2>
+          <p className="card__sub">
+            Every email sent and every reply read, newest first, in IST.
+          </p>
+          {data.activity.length === 0 ? (
+            <p className="small muted" style={{ margin: 0 }}>
+              Nothing yet.
             </p>
-            {data.dietary.length === 0 ? (
-              <p className="small muted" style={{ margin: 0 }}>
-                No dietary requirements recorded yet.
-              </p>
-            ) : (
-              <div className="pill-row">
-                {data.dietary.map((need) => (
-                  <span className="pill" key={need.requirement}>
-                    {need.requirement} &middot; {need.count}
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {data.waitlist.length > 0 && (
-            <section className="alert" style={{ borderColor: "#e3c4a8", background: "#fdf3ec" }}>
-              <p className="alert__title" style={{ color: "var(--waitlist)" }}>
-                <AlertTriangle size={18} aria-hidden />
-                Waitlist &mdash; {data.waitlist.length}{" "}
-                {data.waitlist.length === 1 ? "guest" : "guests"},{" "}
-                {data.waitlist_people}{" "}
-                {data.waitlist_people === 1 ? "person" : "people"}
-              </p>
-              <ul className="alert__list">
-                {data.waitlist.map((w) => (
-                  <li key={w.guest_id}>
-                    <strong>{w.name}</strong> ({w.guest_id}) &mdash; needs{" "}
-                    {w.seats_requested}{" "}
-                    {w.seats_requested === 1 ? "seat" : "seats"}
-                  </li>
-                ))}
-              </ul>
-              <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
-                They accepted but the room was full. Each has been told they
-                have no confirmed seat. If places free up, call them in this
-                order.
-              </p>
-            </section>
-          )}
-
-          {data.silent_vips.length > 0 && (
-            <section className="alert">
-              <p className="alert__title">
-                <AlertTriangle size={18} aria-hidden />
-                Needs the host
-              </p>
-              <ul className="alert__list">
-                {data.silent_vips.map((vip) => (
-                  <li key={vip.guest_id}>
-                    <strong>{vip.name}</strong> ({vip.guest_id}) &mdash; VIP, no
-                    reply after {vip.reminders_sent} reminder
-                    {vip.reminders_sent === 1 ? "" : "s"}.
-                  </li>
-                ))}
-              </ul>
-              <p className="small" style={{ marginBottom: 0, marginTop: 10 }}>
-                {data.closed
-                  ? `${data.escalations_sent} escalation email${data.escalations_sent === 1 ? "" : "s"} sent to ${data.host_email}. These VIPs are not counted in the headcount.`
-                  : `If they are still silent when the window closes, one escalation email per VIP will be sent to ${data.host_email} before the final headcount.`}
-              </p>
-            </section>
-          )}
-
-          <section className="card">
-            <h2 className="card__title serif">Activity</h2>
-            <p className="card__sub">
-              Every email sent and received, in IST.
-            </p>
-            {data.activity.length === 0 ? (
-              <p className="small muted" style={{ margin: 0 }}>
-                Nothing yet.
-              </p>
-            ) : (
-              <ul className="timeline">
-                {[...data.activity].reverse().map((item, index) => (
-                  <li key={`${item.at}-${index}`}>
-                    <span className="timeline__time">{istTime(item.at)}</span>
-                    <span style={{ minWidth: 0 }}>
-                      <span className="timeline__dir" style={{ marginRight: 6 }}>
-                        {item.direction === "out" ? (
-                          <ArrowUpRight
-                            size={14}
-                            aria-label="sent"
-                            style={{ color: "var(--basil)" }}
-                          />
-                        ) : item.direction === "in" ? (
-                          <ArrowDownLeft
-                            size={14}
-                            aria-label="received"
-                            style={{ color: "var(--brass)" }}
-                          />
-                        ) : (
-                          <Circle size={10} aria-hidden className="muted" />
-                        )}
-                      </span>
-                      <span className="timeline__title">{item.title}</span>
-                      {item.detail && (
-                        <span className="timeline__detail"> &mdash; {item.detail}</span>
+          ) : (
+            <ul className="timeline timeline--tall">
+              {[...data.activity].reverse().map((item, index) => (
+                <li key={`${item.at}-${index}`}>
+                  <span className="timeline__time">{istTime(item.at)}</span>
+                  <span style={{ minWidth: 0 }}>
+                    <span className="timeline__dir" style={{ marginRight: 6 }}>
+                      {item.direction === "out" ? (
+                        <ArrowUpRight
+                          size={14}
+                          aria-label="sent"
+                          style={{ color: "var(--basil)" }}
+                        />
+                      ) : item.direction === "in" ? (
+                        <ArrowDownLeft
+                          size={14}
+                          aria-label="received"
+                          style={{ color: "var(--brass)" }}
+                        />
+                      ) : (
+                        <Circle size={10} aria-hidden className="muted" />
                       )}
                     </span>
-                  </li>
-                ))}
-              </ul>
+                    <span className="timeline__title">{item.title}</span>
+                    {item.detail && (
+                      <span className="timeline__detail"> &mdash; {item.detail}</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {tab === "report" && (
+        <section className="card">
+          <h2 className="card__title serif">Download the report</h2>
+          <p className="card__sub">
+            One row per guest with their status, seats and dietary
+            requirements, plus a kitchen summary and the event&rsquo;s own numbers.
+            {data.closed
+              ? " These are the final figures."
+              : " The window is still open, so these are the figures so far."}
+          </p>
+          <div className="header-actions">
+            <a
+              className="btn"
+              href={`/api/events/${runId}/report.xlsx`}
+              download
+            >
+              <FileSpreadsheet size={17} aria-hidden />
+              Download Excel
+            </a>
+            {data.closed && (
+              <a
+                className="btn btn--ghost"
+                href={`/api/events/${runId}/report`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <FileDown size={17} aria-hidden />
+                Plain text report
+              </a>
             )}
-          </section>
-        </div>
-      </div>
+          </div>
+          <div className="tablewrap" style={{ marginTop: 20 }}>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Guest ID</th>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>VIP</th>
+                  <th>Status</th>
+                  <th className="num">Seats</th>
+                  <th>Dietary requirements</th>
+                  <th>Replied</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.guests.map((g) => (
+                  <tr key={g.guest_id}>
+                    <td>{g.guest_id}</td>
+                    <td style={{ fontWeight: 600 }}>{g.name}</td>
+                    <td style={{ wordBreak: "break-all" }}>{g.email}</td>
+                    <td>{g.vip ? <span className="tag-vip">VIP</span> : ""}</td>
+                    <td>
+                      <span className={`status status--${g.status.toLowerCase()}`}>
+                        {STATUS_WORD[g.status] ?? g.status}
+                      </span>
+                    </td>
+                    <td className="num">{g.seats}</td>
+                    <td>
+                      {g.dietary.length === 0 ? (
+                        <span className="muted">&mdash;</span>
+                      ) : (
+                        g.dietary
+                          .map((d) =>
+                            d.count > 1 ? `${d.requirement} x${d.count}` : d.requirement,
+                          )
+                          .join(", ")
+                      )}
+                    </td>
+                    <td>
+                      {g.replies_count > 0 ? (
+                        <span className="status status--attending">Yes</span>
+                      ) : (
+                        <span className="status status--no_reply">No</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <p className="small muted" style={{ textAlign: "center" }}>
-        This page updates itself every few seconds. Final headcount is sent to the
-        host only &mdash; the caterer is never contacted.
+        <span className="live">
+          <span
+            className={`live__dot${data.closed ? " live__dot--idle" : ""}`}
+            aria-hidden
+          />
+          {data.closed
+            ? "This event is closed."
+            : lastChecked
+              ? `Inbox checked ${Math.max(0, Math.round((clock - lastChecked) / 1000))}s ago`
+              : "Watching the inbox..."}
+        </span>
+        <br />
+        Final headcount is sent to the host only &mdash; the caterer is never
+        contacted.
       </p>
     </main>
   );
